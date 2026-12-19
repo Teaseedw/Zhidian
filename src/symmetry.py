@@ -134,10 +134,33 @@ def _uv(record):
     if 'matrix' in record and 'shift' in record:return record['matrix'],record['shift']
     return None
 
+def _outline_center(alpha):
+    """Estimate a mirror axis in crop coordinates, at half-pixel precision."""
+    h,w=alpha.shape
+    if min(h,w)<16:return w*.5
+    # A fringe on just one side moves the bounding box. Require agreement
+    # across many scan lines and a better match of the full alpha channel.
+    ink=alpha>=max(1,int(alpha.max())//4)
+    rows=ink.any(axis=1)
+    if rows.sum()<12:return w*.5
+    delta=(ink.argmax(1)-ink[:,::-1].argmax(1))[rows]
+    shift=int(np.rint(np.median(delta)))
+    if not shift or abs(shift)>min(16,.1*w) or np.mean(abs(delta-shift)<=1)<.8:
+        return w*.5
+    a=alpha.astype(np.int16)
+    old=np.abs(a-a[:,::-1]).sum()
+    if not old:return w*.5
+    aligned=np.pad(a,((0,0),(max(0,-shift),max(0,shift))))
+    if np.abs(aligned-aligned[:,::-1]).sum()>=.65*old:return w*.5
+    return (w+shift)*.5
+
+
 def _self(m,im,affine,axis,box,uv,opts,category):
     fill=category=='stroke' or profiles.for_category(profiles.from_job(opts),category)['fillBlank']
     left,top,right,bottom=box
-    x,y=(left+right)*.5,(top+bottom)*.5
+    alpha=np.asarray(im.getchannel('A').crop(box))
+    if 'x' in axis:x=left+_outline_center(alpha)
+    if 'y' in axis:y=top+_outline_center(alpha.T)
     if axis=='xy':
         return symmetric_mesh.symmetric_both(m,im,affine,x,y,uv_map=uv,fill_blank=fill)
     return symmetric_mesh.symmetric(m,im,affine,axis,x if axis=='x' else y,uv_map=uv,fill_blank=fill)
@@ -150,7 +173,7 @@ def _reflect(m,box,flip):
         t=t[:,[0,2,1]]
     return v+box[:2],t,e,k
 
-def _joint_faces(project,working,targets,copies=1):
+def _joint_faces(project,working,targets,axes=""):
     # A serialized UV can land on the opposite side of an exact pixel-center edge
     # after quantization. Remove unsupported faces from BOTH copies, or neither.
     q,t,edges,labels=working
@@ -168,10 +191,21 @@ def _joint_faces(project,working,targets,copies=1):
             _,peak=weave.raster(local,tri,alpha,epsilon=1.e-10)
             keep &= peak>0
     if keep.all():return working
-    if copies>1:
-        # _mirror emits the corresponding triangles in contiguous blocks.
-        # Trimming must preserve the layer's own axes as well as the pair.
-        keep=np.tile(keep.reshape(copies,-1).all(axis=0),copies)
+    if axes:
+        # A triangle straddling the axis is its own mirror. Match by vertex
+        # indices instead of assuming equally sized blocks of triangles.
+        from scipy.spatial import cKDTree
+        tree=cKDTree(q)
+        faces={tuple(f):i for i,f in enumerate(np.sort(t,axis=1))}
+        for name in axes:
+            dim=int(name=='y')
+            reflected=q.copy()
+            reflected[:,dim]=q[:,dim].min()+q[:,dim].max()-q[:,dim]
+            error,mate=tree.query(reflected)
+            if error.max()>.002:raise ValueError('镜像配对精度不足')
+            twins=[faces.get(tuple(f)) for f in np.sort(mate[t],axis=1)]
+            if None in twins:raise ValueError('缺少对应的镜像面')
+            keep &= keep[twins]
     if not keep.any():raise ValueError('无法保留有效镜像面')
     used,inv=np.unique(t[keep].reshape(-1),return_inverse=True)
     faces=inv.reshape(-1,3).astype(np.int32)
@@ -222,7 +256,7 @@ def _pair(project,lookup,plan,key,image,opts):
         q=np.round((proto[0]+delta)*1024)/1024
         working=(q,*proto[1:])
         try:
-            working=_joint_faces(project,working,targets,2**len(axis))
+            working=_joint_faces(project,working,targets,axis)
             for target,alpha,box,flipped in targets:
                 rec=project._records[target]
                 gen=_reflect(working,box,flipped)

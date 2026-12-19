@@ -60,6 +60,41 @@ class SymmetricMeshTests(unittest.TestCase):
                     d.ellipse((5,8,147,178),fill='#F7E9E3')
                 self.generate(im,name,[0])
 
+    def test_symmetric_rail_straddles_axis(self):
+        from symmetric_mesh import _join_axis
+        q=np.array([[0.,0.],[5.,0.],[10.,0.],[5.,6.],[5.,-6.]])
+        t=np.array([[0,1,3],[1,2,3],[1,0,4],[2,1,4]],np.int32)
+        for role in ('outer','rim','inner'):
+            links={(0,1):role,(1,2):role}
+            faces=t[:2] if role=='outer' else t
+            pts,tris,tags=_join_axis(q,faces,links,0,5.)
+            self.assertEqual(len(tris)*2,len(faces))
+            self.assertEqual(tags,{(0,1):role})
+            self.assertTrue(np.all(weave.orient(pts,tris)>0))
+            self.assertTrue(np.all(pts[tris[:,2],0]==5.))
+        # A texture crossing or a sharp painted tip must stay on the axis.
+        for links,dy in [({(0,1):'rim',(1,2):'rim',(1,3):'guide'},0.),
+                         ({(0,1):'rim',(1,2):'rim'},1.)]:
+            altered=q.copy()
+            altered[1,1]+=dy
+            self.assertEqual(len(_join_axis(altered,t,links,0,5.)[0]),5)
+
+    def test_faint_fringe_does_not_shift_face(self):
+        from types import SimpleNamespace
+        import symmetry
+        im=Image.new('RGBA',(310,370))
+        d=ImageDraw.Draw(im)
+        d.ellipse((10,12,286,352),fill='#F7E9E3')
+        d.line((287,180,289,180),fill=(238,205,180,7))
+        p=SimpleNamespace(_records={'A':dict(affine=self.transform)})
+        info=symmetry.describe(im,'脸底')
+        self.assertEqual(info['axis'],'x')
+        plan={'A':dict(info,kind='左右对称')}
+        for mode in (0,1):
+            m,s=symmetry.generate(p,{'A':dict(path='脸底')},plan,'A',im,{'symmetryMode':mode})
+            self.check_axis(m,0,148.5)
+            self.assertEqual((s['lost'],s['empty']),(0,0))
+
     def test_horizontal_axis(self):
         im=Image.new('RGBA',(179,102))
         ImageDraw.Draw(im).ellipse((11,3,175,91),fill='black')

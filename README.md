@@ -2,13 +2,13 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-**[Download Zhidian v0.2.3 for Windows x64 (ZIP)](https://github.com/Teaseedw/Zhidian/releases/download/v0.2.3/Zhidian-v0.2.3-Windows-x64.zip)** · [Release notes](https://github.com/Teaseedw/Zhidian/releases/tag/v0.2.3)
+**[Download Zhidian v0.2.4 for Windows x64 (ZIP)](https://github.com/Teaseedw/Zhidian/releases/download/v0.2.4/Zhidian-v0.2.4-Windows-x64.zip)** · [Release notes](https://github.com/Teaseedw/Zhidian/releases/tag/v0.2.4)
 
 <img align="right" src="docs/leg-warmer.png" width="330" alt="Leg warmer mesh with staggered outline rows and edges along the purple seam">
 
 Zhidian generates triangular meshes for artwork in existing Live2D Cubism `.cmo3` projects. It follows outlines, highlights, shadows and color boundaries. You can review one layer at a time, move individual vertices and save several batches together.
 
-**v0.2.3 beta** · Windows x64 · Chinese interface · Local processing
+**v0.2.4 beta** · Windows x64 · Chinese interface · Local processing
 
 In the leg warmer preview, the outside rows follow the hem. Inside the mesh, a chain of edges follows the purple seam through each bend.
 
@@ -27,6 +27,7 @@ In the leg warmer preview, the outside rows follow the hem. Inside the mesh, a c
 | --- | --- |
 | Keep an outline smooth | Choose two or three staggered rows. Adjust the distance between vertices along the outline separately from the gap between rows. |
 | Follow a highlight more closely | Increase **纹理重视度** (Texture weight). Raise **色界灵敏度** to pick up smaller color changes. |
+| Fill gaps between texture lines | Enable **空白处补点** (Fill flat areas). Reduce **空白补点间距** for a denser mesh. Run **布点勾选层** again on layers you already meshed. |
 | Leave flat areas sparse | Turn off **空白处补点** (Fill flat areas). The mesh keeps its outline, texture edges and vertices required for coverage and connectivity. |
 | Match both sides | Use automatic symmetry and mirrored-pair detection, or force left–right, top–bottom or both axes on a layer. |
 | Reuse your settings | Estimate density and spacing from finished projects on your computer. Export the settings as a JSON profile. |

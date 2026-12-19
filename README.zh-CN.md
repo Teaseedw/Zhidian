@@ -2,13 +2,13 @@
 
 [English](README.md) · **简体中文**
 
-**[下载织点 v0.2.3 测试版 · Windows x64（ZIP）](https://github.com/Teaseedw/Zhidian/releases/download/v0.2.3/Zhidian-v0.2.3-Windows-x64.zip)** · [更新说明](https://github.com/Teaseedw/Zhidian/releases/tag/v0.2.3)
+**[下载织点 v0.2.4 测试版 · Windows x64（ZIP）](https://github.com/Teaseedw/Zhidian/releases/download/v0.2.4/Zhidian-v0.2.4-Windows-x64.zip)** · [更新说明](https://github.com/Teaseedw/Zhidian/releases/tag/v0.2.4)
 
 <img align="right" src="docs/leg-warmer.png" width="330" alt="腿套布点实测，外排沿轮廓，内部网格顺着紫色缝线转弯">
 
 织点可以给 Live2D Cubism 的 `.cmo3` 工程自动布点。除了沿着线稿护边，它还会顺着高光、阴影和色块交界布点。你可以逐层预览，手动调整网格，分几批布完再一起保存。
 
-**v0.2.3 测试版** · Windows x64 · 中文界面 · 本地运行
+**v0.2.4 测试版** · Windows x64 · 中文界面 · 本地运行
 
 看右边这只腿套，外排的点顺着腿套开口和褶边走。再看里面那条紫色缝线，网格也跟着它一起转弯。
 
@@ -27,6 +27,7 @@
 | --- | --- |
 | 保护轮廓 | 选两排或三排护边。「护边点距」调沿线的疏密，排距调两排之间隔多远。 |
 | 顺着高光和阴影布点 | 提高「纹理重视度」。颜色变化比较浅时，再提高「色界灵敏度」。 |
+| 在纹理之间补点 | 开启「空白处补点」，需要更密时调小「空白补点间距」。已经布过的图层需要重新点「布点勾选层」。 |
 | 纯色区域尽量少布点 | 关闭「空白处补点」。保留护边、纹理和连成网格、覆盖原画所需的点。 |
 | 两边的点对齐 | 自动识别对称图层和镜像配对，也可对单层强制左右、上下或双轴对称。 |
 | 沿用自己的布点习惯 | 选择几份已布点的工程，在本地估算密度和点距，再导出 JSON 配置。 |

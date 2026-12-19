@@ -132,7 +132,64 @@ def _smooth_loop(p, pitch, smoothing=1., *, ink=None, bias=0.):
     return curve if ink is None else inkrail.smooth_inside(q,curve,ink,bias)
 
 
-def _stations(p, pitch, phase, *, ink=None, tolerance=None, alpha=None):
+def _bisectors(g, role, offset):
+    edges=np.asarray([pair for pair,kind in g.edges.items() if kind==role])
+    if len(edges)<3:return None
+    a,b=np.asarray(g.points)[edges.T]+offset
+    span=np.linalg.norm(b-a,axis=1)
+    return cKDTree((a+b)*.5),(b-a)/np.maximum(span,.001)[:,None],span
+
+
+def _aligned_stations(q,tangent,length,pitch,bases):
+    """Intersect the new curve with perpendicular bisectors of the previous row.
+
+    The physical midpoint lives on the actual straight mesh edge. Half a
+    sampling interval on a curved or tapered outline can be far from it.
+    Keep the fitted curve intact, including the original contact depth.
+    """
+    tree,unit,width=bases
+    # Look up the closest base for each short piece of the fitted path.
+    # Reject crossings between unrelated banks or across a sharp return.
+    a,b=q[:-1],q[1:]
+    _,k=tree.query((a+b)*.5)
+    base=unit[k]
+    v=b-a
+    u=np.sum((tree.data[k]-a)*base,axis=1)
+    den=np.sum(v*base,axis=1)
+    t=u/np.where(abs(den)>1.e-8,den,1.)
+    ok=(t>=0)&(t<1)&(abs(den)>1.e-8)
+    cosine=abs(np.sum(tangent*base,axis=1))
+    ok&=cosine>.82
+    j=np.flatnonzero(ok)
+    if len(j)<3:return None
+    depth=np.linalg.norm(a[j]+v[j]*t[j,None]-tree.data[k[j]],axis=1)
+    span=width[k[j]]
+    ok=(depth>.09*span)&(depth<3.5*pitch)&(span>.21*pitch)
+    j=j[ok]
+    if len(j)<3:return None
+    # Arc length is weighted by local curvature, so the minimum separation
+    # shrinks around corners. Resolve conflicting anchors before filling gaps.
+    x=length[j]+np.diff(length)[j]*t[j]
+    limit=.41*pitch
+    if np.min(np.diff(np.r_[x,x[0]+length[-1]]))<limit:
+        score=depth[ok]+pitch*(1.-cosine[j])
+        keep=np.zeros(len(x),bool)
+        # Check both neighbours across the seam of a closed loop as well.
+        tree=cKDTree((x%length[-1])[:,None],boxsize=length[-1])
+        for i in np.argsort(score,kind='stable'):
+            if not keep[tree.query_ball_point(tree.data[i],limit)].any():
+                keep[i]=True
+        x=x[keep]
+    if len(x)<3:return None
+    step=np.diff(np.r_[x,x[0]+length[-1]])
+    n=np.maximum(1,np.rint(step/pitch).astype(int))
+    if n.sum()<5:return None
+    i=np.repeat(np.arange(len(x)),n)
+    f=(np.arange(len(i))-np.repeat(n.cumsum()-n,n))/n[i]
+    return np.sort((x[i]+step[i]*f)%length[-1])
+
+
+def _stations(p, pitch, phase, *, bases=None, ink=None, tolerance=None, alpha=None):
     """Smooth the sampling rate around bends, keeping a reference phase on straights."""
     q = _closed(p)
     ds = np.linalg.norm(np.diff(q,axis=0),axis=1)
@@ -145,7 +202,9 @@ def _stations(p, pitch, phase, *, ink=None, tolerance=None, alpha=None):
     rate = nd.gaussian_filter1d(factor,.42*pitch/step,mode='wrap')
     length = np.r_[0., np.cumsum(ds*rate)]
     n = max(5,int(round(length[-1]/pitch)))
-    positions=(np.arange(n)+phase)*length[-1]/n
+    aligned=_aligned_stations(q,d,length,pitch,bases) if bases is not None else None
+    positions=(np.arange(n)+phase)*length[-1]/n if aligned is None else aligned
+    n=len(positions)
     pts=_interp(length,q,positions)
     # A narrow turnaround can place two consecutive stations almost at
     # the same position. Replace just that pair with its arc midpoint.
@@ -157,7 +216,7 @@ def _stations(p, pitch, phase, *, ink=None, tolerance=None, alpha=None):
             k=(j+1)%n
             if j in remove or k in remove:
                 continue
-            pos=((j+phase+.5)%n)*length[-1]/n
+            pos=(positions[j]+.5*((positions[k]-positions[j])%length[-1]))%length[-1]
             positions[j]=pos
             pts[j]=_interp(length,q,[pos])[0]
             remove.add(k)
@@ -167,7 +226,7 @@ def _stations(p, pitch, phase, *, ink=None, tolerance=None, alpha=None):
     if ink is not None or tolerance is not None:
         physical=_arc(q)
         return inkrail.chord_stations(q,physical,np.interp(positions,length,physical),
-                                      ink,tolerance or .70,pitch=pitch,alpha=alpha)
+                                      ink,tolerance or .70,pitch=pitch,alpha=alpha,aligned=aligned is not None)
     return pts
 
 
@@ -430,8 +489,9 @@ def _add_interior(g, rgba, sd, pad, pitch, gap, kind, detail, rows,
             ref=cKDTree(g.points)
     elif not guide_paths:
         stride=max(stride*1.15,min(w,h)*.14/math.sqrt(detail))
-    # The support lattice is independent of the already sampled guides.
+    # Keep the regular lattice for broad, uninterrupted areas.
     stride *= fill_spacing
+    first_support=len(g.points)
     dx,dy=stride, stride*math.sqrt(.75)
     ys=np.arange(.5,h,dy)
     ys += (h-ys[-1]-.5)/2
@@ -442,6 +502,47 @@ def _add_interior(g, rgba, sd, pad, pitch, gap, kind, detail, rows,
             p=np.c_[xs,np.full(len(xs),y)]
             for pt in p[ref.query(p)[0]>min(stride*.63,pitch*(2.5 if skin else 1.35))]:
                 g.point(pt)
+    # A narrow pocket between guides can fall entirely between lattice
+    # stations. A flat layer with a working lattice needs no second pass.
+    if not skin and (guide_paths or len(g.points)==first_support):
+        _fill_gaps(g,alpha,sd,pad,pitch,edge_inset,stride,ref,near,first_support)
+
+
+def _fill_gaps(g,alpha,sd,pad,pitch,inset,stride,ref,near,first_support):
+    """Find the widest unserved pockets, keeping the user's fill spacing."""
+    h,w=alpha.shape
+    # Probe inside painted pixels, bounding the work on large canvases.
+    step=max(1,round(min(.19*pitch,.1*stride)),math.ceil(math.sqrt(h*w/262144)))
+    sy,sx=np.ogrid[step//2:h:step,step//2:w:step]
+    valid=(sd[sy+pad,sx+pad]>inset+.43*pitch)&(alpha[sy,sx]>0)
+    y,x=np.nonzero(valid)
+    if not len(y):
+        return
+    p=np.c_[sx[0,x],sy[y,0]]+.5
+    # A long protected edge counts even when its endpoints are far away.
+    if near is None and g.edges:
+        samples=_band_samples(np.asarray(g.points),np.asarray(list(g.edges)),max(.5,.19*pitch))
+        near=cKDTree(samples)
+    clearance=ref.query(p)[0]
+    if near is not None:
+        clearance=np.minimum(clearance,near.query(p)[0])
+    radius=np.zeros(valid.shape)
+    radius[y,x]=clearance
+    peak=(clearance==nd.maximum_filter(radius,3)[y,x])&(clearance>max(.60*pitch,.28*stride))
+    if not peak.any():
+        return
+    p=p[peak]
+    # A gap may fit a single support but not a full row. Keep sufficient
+    # separation from both existing lattice points and other new supports.
+    separation=.70*stride
+    available=np.ones(len(p),bool)
+    if len(g.points)>first_support:
+        available=cKDTree(g.points[first_support:]).query(p)[0]>separation
+    nearby=cKDTree(p)
+    for i in np.argsort(-clearance[peak],kind='stable'):
+        if available[i]:
+            g.point(p[i])
+            available[nearby.query_ball_point(p[i],separation)]=False
 
 
 def _shared_tips(q,pitch,alpha,g):
@@ -575,103 +676,6 @@ def _thread_spines(g,alpha,mask,pitch,reach):
             used.extend(q[np.r_[~gap,False]|np.r_[False,~gap]])
 
 
-def _stagger(g):
-    """Move a side station along its local curve to the opposite edge bisector.
-
-    Independent isocurves have different lengths. A constant half-step at
-    their starting points drifts out of phase around the first bend. Match
-    actual local segments instead, keeping the ink contact fixed.
-    """
-    p=np.asarray(g.points)
-    edges=np.asarray(list(g.edges),dtype=int)
-    labels=np.asarray(list(g.edges.values()))
-    rims=edges[labels==2]
-    if len(rims)<3:return
-    a,b=p[rims[:,0]],p[rims[:,1]]
-    mids=(a+b)*.5
-    span=np.linalg.norm(b-a,axis=1)
-    direction=(b-a)/np.maximum(.001,span)[:,None]
-    tree=cKDTree(mids)
-    for role in (1,3):
-        ring=edges[labels==role]
-        if not len(ring):continue
-        # Only the interiors of regular runs can slide. Keep junctions,
-        # endpoints and sharp corners at the exact fitted position.
-        degree=np.bincount(ring.ravel(),minlength=len(p))
-        idx=np.flatnonzero(degree==2)
-        if len(idx)<3:continue
-        r=ring.ravel()
-        neighbors=ring[:,::-1].ravel()[np.argsort(r)]
-        j=np.cumsum(degree)[idx]
-        lo,hi=neighbors[j-2],neighbors[j-1]
-        left=p[idx]-p[lo]
-        right=p[hi]-p[idx]
-        dl=np.linalg.norm(left,axis=1)
-        dr=np.linalg.norm(right,axis=1)
-        local=np.maximum(.01,.5*(dl+dr))
-        left/=np.maximum(.01,dl)[:,None]
-        right/=np.maximum(.01,dr)[:,None]
-        tangent=left+right
-        tangent/=np.maximum(.01,np.linalg.norm(tangent,axis=1))[:,None]
-        # A small common bias prevents alternating ties along a perfectly
-        # aligned pair. Rank by normal distance, direction and spacing.
-        sign=np.where(tangent[:,0]+tangent[:,1]<0,-1.,1.)
-        _,k=tree.query(p[idx],k=min(5,len(rims)))
-        base=direction[k]
-        width=np.maximum(.01,span[k])
-        cos=(base*tangent[:,None]).sum(2)
-        off=mids[k]-p[idx,None]
-        along=(base*off).sum(2)
-        cross=abs(base[:,:,0]*off[:,:,1]-base[:,:,1]*off[:,:,0])
-        shift=along/np.where(abs(cos)>.5,cos,1.)
-        ratio=width/local[:,None]
-        ok=(abs(cos)>.93)&(ratio>.62)&(ratio<1.58)
-        ok&=(cross>.16*width)&(cross<2.35*width)&(abs(shift)<.70*width)
-        score=((shift-.11*local[:,None]*sign[:,None])**2+cross**2)
-        best=np.argmin(np.where(ok,score,np.inf),axis=1)
-        move=shift[np.arange(len(idx)),best]
-        # Smoothly suppress motion as a bend tightens, or the side
-        # intervals differ too much for a stable local parameterization.
-        bend=np.sum(left*right,axis=1)
-        weight=np.clip((bend-.78)/.17,0.,1.)*ok.any(axis=1)
-        move=np.clip(move,-.60*dl,.60*dr)*weight
-        delta=np.zeros_like(p)
-        delta[idx]=tangent*move[:,None]
-        for _ in range(2):
-            # Propagate a consistent offset across nearly equal choices so
-            # that changes in arc length do not interrupt a straight ladder.
-            prediction=.5*np.sum((delta[lo]+delta[hi])*tangent,axis=1)
-            dscore=score+2.*(shift-prediction[:,None])**2
-            j=np.argmin(np.where(ok,dscore,np.inf),axis=1)
-            move=shift[np.arange(len(idx)),j]
-            move=np.clip(move,-.60*dl,.60*dr)*weight
-            delta[idx]=tangent*move[:,None]
-        # Ease phase slips over several intervals. Adjacent stations
-        # cannot cross even when the strip gains or loses a row segment.
-        for _ in range(5):
-            v=delta[idx]
-            vl=delta[lo]
-            vr=delta[hi]
-            x=np.sum((v-vl)*left,axis=1)
-            y=np.sum((vr-v)*right,axis=1)
-            corr=(np.clip(x,-.18*dl,.22*dl)-x)-(np.clip(y,-.18*dr,.22*dr)-y)
-            move+=.42*corr*weight
-            move=np.clip(move,-.60*dl,.60*dr)
-            delta[idx]=tangent*move[:,None]
-        # Second order correction for the sagitta of curved portions.
-        point=p[idx]+delta[idx]+.5*(right-left)*(move*move/local)[:,None]
-        # Two nonadjacent banks can meet at a tapered return. Do not
-        # shorten the existing separation there in order to alter phase.
-        gap,j=cKDTree(point).query(point,k=2)
-        before=np.linalg.norm(p[idx]-p[idx[j[:,1]]],axis=1)
-        tight=(gap[:,1]<.32*local)&(gap[:,1]<.8*before)
-        locked=np.unique(j[tight])
-        point[locked]=p[idx[locked]]
-        for u,q in zip(idx,point.round(4)):
-            g.points[u]=tuple(q)
-    g.ids={tuple(q):i for i,q in enumerate(g.points)}
-
-
 def _contour_graph(rgba, step, rows, kind, detail, *, edge_spacing=1.,
                    edge_gap=1., smoothing=1., sensitivity=1., fill_spacing=1.,
                    texture_weight=1., contact_offset=1., outer_distance=0., inner_distance=0.,
@@ -745,14 +749,38 @@ def _contour_graph(rgba, step, rows, kind, detail, *, edge_spacing=1.,
         setback=nd.distance_transform_edt(ink<radius).astype(np.float32)
         cap=bias+radius-1.05-nd.gaussian_filter(setback,.85)
         contact=np.minimum(contact,cap)
+    min_length=max(3,min(step,reach*1.5)*1.35)
+    def hole_at_top(line,field):
+        top=line[np.argmin(line[:,1])]
+        above,below=inkrail._value(field,top+np.array([[0.,-.45],[0.,.45]]))
+        return above>below
+
+    def contact_curves():
+        # Fit first so explicit outside gaps still use the actual ink depth.
+        # Place vertices only after the outside chords have been finalised.
+        sigma=min(2.5 if kind in ('hair','face') else 4.8,max(1.25,.17*pitch))*smoothing
+        for line in _rings(contact,bias):
+            ln=_arc(_closed(line))[-1]
+            if ln<min_length or (ln<4.4*pitch and hole_at_top(line,contact)):
+                continue
+            loop=_smooth_loop(line,min(step,7.5),smoothing,ink=ink,bias=bias)
+            loop=inkrail.fit_paint(loop,tone,pad,ink,255.,contact_offset)
+            fair=nd.gaussian_filter1d(loop,sigma,axis=0,mode='wrap')
+            yield inkrail.smooth_inside(loop,fair,ink,bias)
+
     offsets=[]
-    specs=[(1,outer,0.,.5),(2,contact,bias,0.)]
-    if rows==3:
-        specs.append((3,sd,bias+gap,.5))
-    if thread:specs=specs[:1]
-    elif outer_distance>0 and rows==3:
-        # Measure the fitted contact first for a user-defined outside gap.
-        specs[0],specs[1]=specs[1],specs[0]
+    specs=[(1,outer,0.,.5)]
+    if thread:
+        # Both banks of a thin branching stroke share one spine. Fit the
+        # banks to it, since separate inward projections would duplicate it.
+        _thread_spines(g,a,tone[:,:,3]>62,pitch,reach)
+    else:
+        fitted=contact_curves()
+        specs.append((2,contact,bias,0.))
+        if rows==3:
+            fitted=list(fitted)
+            offsets=[inkrail._value(ink,loop) for loop in fitted]
+            specs.append((3,sd,bias+gap,.5))
     if not thread and rows==3 and inner_distance>0:
         gap=min(max(1.,inner_distance),max(1.8,.78*reach))
     outer_pitch=min(pitch,max(8.,2.4*(outside+min(5.,reach))+.13*pitch)) if thread else pitch
@@ -775,43 +803,29 @@ def _contour_graph(rgba, step, rows, kind, detail, *, edge_spacing=1.,
             rail=[e for e,v in g.edges.items() if v==2]
             if rail:
                 contacts=cKDTree(_band_samples(np.asarray(g.points),np.asarray(rail),max(.3,.25*gap)))
-        for line in _rings(field, level):
-            ln=_arc(_closed(line))[-1]
-            if ln<max(3,min(step,reach*1.5)*1.35) and role>1:
-                continue
-            if ln<2:
-                continue
-            # Test which side of the top crossing is painted. A small
-            # void inside a larger contour is not a detached speck.
-            hole=False
-            if (role==1 and ln<12*(outside+2.)) or (role==2 and ln<4.4*pitch):
-                top=line[np.argmin(line[:,1])]
-                above,below=inkrail._value(field,top+np.array([[0.,-.45],[0.,.45]]))
-                hole=above>below
-                if hole and (role==2 or ln<1.45*outer_pitch):
+        bases=_bisectors(g,2 if thread else role-1,pad if role==2 else 0.)
+        for line in fitted if role==2 else _rings(field,level):
+            if role!=2:
+                ln=_arc(_closed(line))[-1]
+                if ln<(2. if role==1 else min_length):
+                    continue
+                hole=role==1 and ln<12*(outside+2.) and hole_at_top(line,field)
+                if hole and ln<1.45*outer_pitch:
                     continue
             if role==2:
-                loop=_smooth_loop(line,min(step,7.5),smoothing,ink=ink,bias=bias)
-                loop=inkrail.fit_paint(loop,tone,pad,ink,255.,contact_offset)
-                # Smooth the fitted offsets over a fraction of the actual
-                # spacing before measuring curvature, not after sampling.
-                sigma=min(2.5 if kind in ('hair','face') else 4.8,max(1.25,.17*pitch))*smoothing
-                fair=nd.gaussian_filter1d(loop,sigma,axis=0,mode='wrap')
-                loop=inkrail.smooth_inside(loop,fair,ink,bias)
-                if rows==3:
-                    offsets.append(inkrail._value(ink,loop))
+                loop=line
                 tolerance=.68 if kind in ('hair','face') else np.clip(pitch*.068,.70,2.6)
-                q=_stations(loop,pitch,phase,ink=ink,tolerance=tolerance,alpha=A)-pad
+                q=_stations(loop,pitch,phase,bases=bases,ink=ink,tolerance=tolerance,alpha=A)-pad
                 q=_shared_tips(q,pitch,a,g)
                 q=_join_tapers(q,pitch,a,g)
             elif role==1 and (outer_pitch>12 or thread):
                 # Keep the outer stations far enough around sharp bends to
                 # avoid the dense pixel-by-pixel coverage fallback at low density.
                 loop=_smooth_loop(line-pad,min(10.,step),smoothing)
-                q=_stations(loop,outer_pitch,phase,tolerance=np.clip(.42*outside,1.,3.))
+                q=_stations(loop,outer_pitch,phase,bases=bases,tolerance=np.clip(.42*outside,1.,3.))
             else:
                 loop=_smooth_loop(line-pad,step,smoothing)
-                q=_stations(loop,max(2.,step*edge_spacing),phase)
+                q=_stations(loop,pitch,phase,bases=bases)
             if role==1 and not hole and ln<12*(outside+2.):
                 # An isolated speck may only support one face. A fan
                 # on the exact pixel centre degenerates after UV rounding.
@@ -841,10 +855,6 @@ def _contour_graph(rgba, step, rows, kind, detail, *, edge_spacing=1.,
                 g.line(q,role)
     if not g.points:
         raise ValueError('未能提取轮廓')
-    if thread:
-        _thread_spines(g,a,tone[:,:,3]>62,pitch,reach)
-    elif g.edges:
-        _stagger(g)
     # Add true interior supports to micro-islands and detached pigment.
     # A few faint pixels beside a larger component already share its
     # outside loop. Do not put a vertex on each isolated pixel centre.

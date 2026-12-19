@@ -171,7 +171,7 @@ def fit_paint(loop, rgba, pad, ink, peak, contact_offset=1.):
     return np.where(accepted[:,None],trial,loop)
 
 
-def chord_stations(curve,arc,positions,field,tolerance=.70,*,pitch=8.,alpha=None):
+def chord_stations(curve,arc,positions,field,tolerance=.70,*,pitch=8.,alpha=None,aligned=False):
     """Bisect along the painted arc only where a straight chord cuts a concavity."""
     # The field measures distance from pixel centres. Requiring 1.0+
     # splits straight one-pixel lines repeatedly around antialiasing.
@@ -260,6 +260,7 @@ def chord_stations(curve,arc,positions,field,tolerance=.70,*,pitch=8.,alpha=None
         if keep.sum()<4:break
         positions=positions[keep]
         points=points[keep]
+    if aligned:return points
     # Relax the arc intervals on either side of an extra corner station.
     # A sharp corner stays pinned if either new chord misses the band.
     for _ in range(4):

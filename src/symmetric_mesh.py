@@ -108,6 +108,52 @@ def _reflect(half,axis,center):
     return q,t,tags
 
 
+def _join_axis(q,t,links,axis,center):
+    """Undo a split through the middle of a rail on the mirror plane.
+
+    A split is needed to build a half-mesh. After reflection two matching
+    half triangles can share a single base across the axis. Only merge a
+    straight pair with the same role, no other guides and no side branches.
+    """
+    on=np.abs(q[:,axis]-center)<1.e-6
+    rings={}
+    for (a,b),role in links.items():
+        if on[a]:rings.setdefault(a,[]).append((b,role))
+        if on[b]:rings.setdefault(b,[]).append((a,role))
+    drop=np.zeros(len(t),bool)
+    added=[]
+    links=links.copy()
+    for i,edges in rings.items():
+        if len(edges)!=2:continue
+        (a,role),(b,second)=edges
+        if role not in ('outer','rim','inner') or role!=second or on[a] or on[b]:continue
+        span=abs(q[a,axis]-q[b,axis])
+        if span<1.e-6 or abs(q[a,axis]+q[b,axis]-2*center)>1.e-5:continue
+        if abs(q[i,1-axis]-q[a,1-axis])>min(.65,.06*span):continue
+        mask=(t==i).any(axis=1)
+        if drop[mask].any():continue
+        fan=t[mask]
+        if len(fan)!=(2 if role=='outer' else 4):continue
+        tips=np.unique(fan[on[fan] & (fan!=i)])
+        if len(tips)*2!=len(fan) or len(np.unique(fan))!=len(tips)+3:continue
+        height=q[tips,1-axis]-q[a,1-axis]
+        if np.min(abs(height))<.24*span or (len(tips)==2 and height.prod()>=0):continue
+        faces=np.array([(a,b,k) for k in tips],dtype=np.int32)
+        neg=orient(q,faces)<0
+        faces[neg]=faces[neg][:,[1,0,2]]
+        drop|=mask
+        added.extend(faces)
+        for j in (a,b):del links[tuple(sorted((i,j)))]
+        links[tuple(sorted((a,b)))]=role
+    if not added:return q,t,links
+    faces=np.vstack([t[~drop],added])
+    used,inv=np.unique(faces.ravel(),return_inverse=True)
+    remap=np.full(len(q),-1,dtype=np.int32)
+    remap[used]=np.arange(len(used))
+    links={(remap[a],remap[b]):role for (a,b),role in links.items()}
+    return q[used],inv.reshape(-1,3).astype(np.int32),links
+
+
 def _mirror(half,alpha,transform,axis,center,uv_map,other=None):
     q,t,tags=_reflect(half,axis,center)
     copies=2
@@ -136,10 +182,21 @@ def _mirror(half,alpha,transform,axis,center,uv_map,other=None):
         tag=tags.get(tuple(used[edge]))
         if tag or degree==1:
             links[tuple(edge)]=tag or 'outer'
-    mesh=(q,t,np.asarray(list(links),dtype=np.int32).reshape(-1,2),np.asarray(list(links.values())))
-    actual,stats=weave.check(mesh,alpha,transform,uv_map=uv_map)
-    _validate_intersections(actual[0].tolist(),t.tolist())
-    return mesh,stats
+    def validate(q,t,links):
+        mesh=(q,t,np.asarray(list(links),dtype=np.int32).reshape(-1,2),np.asarray(list(links.values())))
+        actual,stats=weave.check(mesh,alpha,transform,uv_map=uv_map)
+        _validate_intersections(actual[0].tolist(),t.tolist())
+        return mesh,stats
+    joined=_join_axis(q,t,links,axis,center)
+    if other is not None:
+        joined=_join_axis(*joined,1-axis,other)
+    if len(joined[0])<len(q):
+        try:
+            return validate(*joined)
+        except ValueError:
+            # Keep the original split when a straight chord cuts into paint.
+            pass
+    return validate(q,t,links)
 
 
 def symmetric(mesh,im,transform,axis,center,*,uv_map=None,fill_blank=True):
