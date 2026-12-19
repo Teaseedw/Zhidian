@@ -2,6 +2,8 @@
 
 [English](README.md) · **简体中文**
 
+**[下载织点 v0.2.3 测试版 · Windows x64（ZIP）](https://github.com/Teaseedw/Zhidian/releases/download/v0.2.3/Zhidian-v0.2.3-Windows-x64.zip)** · [更新说明](https://github.com/Teaseedw/Zhidian/releases/tag/v0.2.3)
+
 <img align="right" src="docs/leg-warmer.png" width="330" alt="腿套布点实测，外排沿轮廓，内部网格顺着紫色缝线转弯">
 
 织点可以给 Live2D Cubism 的 `.cmo3` 工程自动布点。除了沿着线稿护边，它还会顺着高光、阴影和色块交界布点。你可以逐层预览，手动调整网格，分几批布完再一起保存。
@@ -12,7 +14,7 @@
 
 ## 第一次使用
 
-1. 按下方步骤构建程序，双击 `织点.exe`，打开一份保留原始图层的 `.cmo3` 工程副本。
+1. 完整解压 ZIP，保留文件夹里的所有文件，双击 `织点.exe`。打开一份保留原始图层的 `.cmo3` 工程副本。
 2. 点击图层，选择「预览当前层」。滚轮缩放，按住左键拖动画面。只想调整这一层，可以点「单层参数」。
 3. 用 Ctrl 或 Shift 多选，点「布点勾选层」。检查完这批再选下一批，也可以点「一键布点剩余」处理还没布点的默认网格。
 4. 按 **Ctrl+Shift+S** 另存新工程。按 **Ctrl+S** 还可以选择覆盖原文件，备份默认关闭。保存后请在 Cubism 里检查大幅变形时的效果。

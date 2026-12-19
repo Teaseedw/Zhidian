@@ -2,6 +2,8 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
+**[Download Zhidian v0.2.3 for Windows x64 (ZIP)](https://github.com/Teaseedw/Zhidian/releases/download/v0.2.3/Zhidian-v0.2.3-Windows-x64.zip)** · [Release notes](https://github.com/Teaseedw/Zhidian/releases/tag/v0.2.3)
+
 <img align="right" src="docs/leg-warmer.png" width="330" alt="Leg warmer mesh with staggered outline rows and edges along the purple seam">
 
 Zhidian generates triangular meshes for artwork in existing Live2D Cubism `.cmo3` projects. It follows outlines, highlights, shadows and color boundaries. You can review one layer at a time, move individual vertices and save several batches together.
@@ -12,7 +14,7 @@ In the leg warmer preview, the outside rows follow the hem. Inside the mesh, a c
 
 ## Try it on a project
 
-1. Build the app with the commands below. Launch `织点.exe` and open a copy of a `.cmo3` project that includes its original artwork.
+1. Extract the entire ZIP, keep the folders together and run `织点.exe`. Open a copy of a `.cmo3` project that includes its original artwork.
 2. Select a layer and click **预览当前层** (Preview). Zoom with the wheel and drag to pan. Use **单层参数** to adjust just this layer.
 3. Check several layers with Ctrl or Shift and click **布点勾选层** (Mesh selected). Inspect the results and repeat with the next group. **一键布点剩余** processes eligible layers that still have their initial mesh.
 4. Use **Ctrl+Shift+S** to save a new project. **Ctrl+S** also lets you replace the open file. Backups are optional and off by default. Check the result in Cubism, especially at extreme poses.
