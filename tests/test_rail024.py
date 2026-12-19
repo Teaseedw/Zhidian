@@ -32,6 +32,17 @@ class RailBisectors(unittest.TestCase):
         phase=np.sum((q[tips]-a)*v,axis=1)/np.sum(v*v,axis=1)
         np.testing.assert_allclose(phase,.5,atol=.001)
 
+    def test_nearby_banks_share_only_painted_spans(self):
+        for hole in (False,True):
+            g=paintmesh._Graph()
+            for y in (9.5,11.5):
+                g.line([(2.,y),(12.,y),(22.,y)],2,False)
+            alpha=np.full((21,25),255,np.uint8)
+            if hole:alpha[10,:]=0
+            paintmesh._merge_close_banks(g,alpha,10.)
+            self.assertEqual(len(g.points),6 if hole else 5)
+            self.assertEqual(len(g.edges),4)
+
     def test_ellipse_two_and_three_rows(self):
         y,x=np.mgrid[:236,:358]
         d=np.hypot((x-179)*.7,y-118)

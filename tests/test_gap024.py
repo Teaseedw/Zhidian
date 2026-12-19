@@ -46,6 +46,16 @@ class GapFill(unittest.TestCase):
         self.assertGreater(len(self.build(spacing=.6)[1]), len(points))
         self.assertLess(len(self.build(spacing=5)[1]), len(points))
 
+    def test_wide_flat_layer_avoids_skinny_boundary_fans(self):
+        from PIL import ImageDraw
+        canvas=Image.new('RGBA',(696,696))
+        ImageDraw.Draw(canvas).ellipse((12,12,683,683),fill='white')
+        (q,_,edges,_),stats=weave.build(canvas,'发',dict(category='hair'))
+        self.assertEqual((stats['thin'],stats['lost'],stats['empty']),(0,0,0))
+        self.assertLess(len(q)-len(np.unique(edges)),85)
+        (q,_,edges,_),_=weave.build(canvas,'发',dict(category='hair',fillBlank=0))
+        self.assertEqual(len(q),len(np.unique(edges)))
+
     def test_flat_small_layer_can_get_a_support_without_a_guide(self):
         self.image = Image.new('RGBA', (72, 72), (160, 175, 240, 255))
         bare, off = self.build(enabled=0)

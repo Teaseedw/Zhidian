@@ -506,6 +506,28 @@ def _add_interior(g, rgba, sd, pad, pitch, gap, kind, detail, rows,
     # stations. A flat layer with a working lattice needs no second pass.
     if not skin and (guide_paths or len(g.points)==first_support):
         _fill_gaps(g,alpha,sd,pad,pitch,edge_inset,stride,ref,near,first_support)
+    elif not skin and stride>3.4*pitch*fill_spacing:
+        # A wide flat area has a much sparser lattice than its boundary.
+        # Bridge the jump only where a run of short edges would fan out.
+        step=pitch*fill_spacing/max(.25,min(1.,math.sqrt(detail)))
+        existing=cKDTree(g.points)
+        candidates=[]
+        for line in _rings(sd,edge_inset+2.15*step):
+            if _arc(_closed(line))[-1]<6*step:continue
+            loop=_closed(_smooth_loop(line-pad,step))
+            s=_arc(loop)
+            pts=_interp(s,loop,np.arange(0.,s[-1]-1.3*step,2.55*step))
+            for p in pts[existing.query(pts)[0]>1.6*step]:
+                x,y=np.floor(p).astype(int)
+                if 0<=x<w and 0<=y<h and alpha[y,x] and sd[y+pad,x+pad]>edge_inset+step:
+                    candidates.append(p)
+        if candidates:
+            nearby=cKDTree(candidates)
+            available=np.ones(len(candidates),bool)
+            for i,p in enumerate(candidates):
+                if available[i]:
+                    g.point(p)
+                    available[nearby.query_ball_point(p,1.6*step)]=False
 
 
 def _fill_gaps(g,alpha,sd,pad,pitch,inset,stride,ref,near,first_support):
@@ -676,6 +698,42 @@ def _thread_spines(g,alpha,mask,pitch,reach):
             used.extend(q[np.r_[~gap,False]|np.r_[False,~gap]])
 
 
+def _merge_close_banks(g,alpha,pitch):
+    """Share a spine where paired contact vertices almost coincide.
+
+    Keep junctions and immediate neighbours. Check every replacement
+    chord, including the crossing between both banks, on actual ink.
+    """
+    rim=np.array([pair for pair,role in g.edges.items() if role==2])
+    if len(rim)<4:return
+    q=np.array(g.points)
+    idx,count=np.unique(rim,return_counts=True)
+    idx=idx[count==2]
+    pairs=idx[cKDTree(q[idx]).query_pairs(min(.30*pitch,3.6),output_type='ndarray')]
+    if not len(pairs):return
+    adj={}
+    for a,b in rim:
+        adj.setdefault(a,[]).append(b)
+        adj.setdefault(b,[]).append(a)
+    merged=set()
+    for i,j in pairs:
+        if i in merged or j in merged or j in adj[i]:continue
+        around=q[adj[i]+adj[j]]
+        mid=.5*(q[i]+q[j])
+        if np.linalg.norm(q[i]-q[j])>.40*np.min(np.linalg.norm(around-mid,axis=1)):continue
+        ends=np.vstack([around,q[[i,j]]])
+        if inkrail.spill(alpha,np.broadcast_to(mid,ends.shape),ends).any():continue
+        q[i]=q[j]=mid
+        merged.update([i,j])
+    if merged:
+        new=_Graph()
+        ids=[new.point(p) for p in q]
+        for (a,b),role in g.edges.items():
+            if ids[a]!=ids[b]:
+                new.edges[tuple(sorted((ids[a],ids[b])))]=role
+        g.points,g.ids,g.edges=new.points,new.ids,new.edges
+
+
 def _contour_graph(rgba, step, rows, kind, detail, *, edge_spacing=1.,
                    edge_gap=1., smoothing=1., sensitivity=1., fill_spacing=1.,
                    texture_weight=1., contact_offset=1., outer_distance=0., inner_distance=0.,
@@ -742,7 +800,7 @@ def _contour_graph(rgba, step, rows, kind, detail, *, edge_spacing=1.,
     # outer path still encloses every source texel. Bound the opening
     # by the available half-width so thin ribbons remain represented.
     pitch=max(2.,step*edge_spacing)
-    thread=(reach<=3.1 or (reach<.74*pitch and
+    thread=(reach<=3.1 or (reach<=4.3 and reach<.38*pitch) or (reach<.74*pitch and
             np.count_nonzero(ink>.204*pitch)<.22*np.count_nonzero(ink)))
     radius=min(.235*pitch,.62*reach,2.55 if kind in ('hair','face') else 15.)
     if radius>2.6:
@@ -792,6 +850,7 @@ def _contour_graph(rgba, step, rows, kind, detail, *, edge_spacing=1.,
             # rows an explicit gap is measured from the fitted middle.
             outside=max(safety,outer_distance-depth)
             field=np.maximum(sd+outside+.5,ext+safety)
+        if role==3:_merge_close_banks(g,a,pitch)
         if role==3 and offsets:
             # Preserve room for the support row even when the contact
             # moves inward past a wide ink band at high density.
@@ -853,6 +912,7 @@ def _contour_graph(rgba, step, rows, kind, detail, *, edge_spacing=1.,
                     continue
             if len(q)>=3:
                 g.line(q,role)
+    if rows==2 and not thread:_merge_close_banks(g,a,pitch)
     if not g.points:
         raise ValueError('未能提取轮廓')
     # Add true interior supports to micro-islands and detached pigment.
