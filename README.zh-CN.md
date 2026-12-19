@@ -1,0 +1,55 @@
+# 织点 · Zhidian
+
+[English](README.md) · **简体中文**
+
+<img align="right" src="docs/leg-warmer.png" width="330" alt="腿套布点实测，外排沿轮廓，内部网格顺着紫色缝线转弯">
+
+织点可以给 Live2D Cubism 的 `.cmo3` 工程自动布点。除了沿着线稿护边，它还会顺着高光、阴影和色块交界布点。你可以逐层预览，手动调整网格，分几批布完再一起保存。
+
+**v0.2.3 测试版** · Windows x64 · 中文界面 · 本地运行
+
+看右边这只腿套，外排的点顺着腿套开口和褶边走。再看里面那条紫色缝线，网格也跟着它一起转弯。
+
+## 第一次使用
+
+1. 按下方步骤构建程序，双击 `织点.exe`，打开一份保留原始图层的 `.cmo3` 工程副本。
+2. 点击图层，选择「预览当前层」。滚轮缩放，按住左键拖动画面。只想调整这一层，可以点「单层参数」。
+3. 用 Ctrl 或 Shift 多选，点「布点勾选层」。检查完这批再选下一批，也可以点「一键布点剩余」处理还没布点的默认网格。
+4. 按 **Ctrl+Shift+S** 另存新工程。按 **Ctrl+S** 还可以选择覆盖原文件，备份默认关闭。保存后请在 Cubism 里检查大幅变形时的效果。
+
+<br clear="right">
+
+### 常用参数
+
+| 想达到的效果 | 怎么调 |
+| --- | --- |
+| 保护轮廓 | 选两排或三排护边。「护边点距」调沿线的疏密，排距调两排之间隔多远。 |
+| 顺着高光和阴影布点 | 提高「纹理重视度」。颜色变化比较浅时，再提高「色界灵敏度」。 |
+| 纯色区域尽量少布点 | 关闭「空白处补点」。保留护边、纹理和连成网格、覆盖原画所需的点。 |
+| 两边的点对齐 | 自动识别对称图层和镜像配对，也可对单层强制左右、上下或双轴对称。 |
+| 沿用自己的布点习惯 | 选择几份已布点的工程，在本地估算密度和点距，再导出 JSON 配置。 |
+
+测试版会保留已有的剪贴蒙版。胶水层等无法安全重布的图层会跳过，具体原因可查看检查报告。重布后请复核原有变形。
+
+## 从源码构建
+
+准备 Windows x64、Python 3.11 x64、pip 和 .NET 8 SDK。在仓库根目录打开 PowerShell，依次运行以下命令。
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --only-binary=:all: -r requirements.txt
+.\.venv\Scripts\python.exe -B -m unittest discover -s tests
+.\build.ps1 -Python (Resolve-Path .\.venv\Scripts\python.exe).Path -UseCurrentEnvironment
+```
+
+首次构建需要联网下载依赖和两份 Triangle 源码压缩包。脚本会校验压缩包。输出在 `build-*/release/`，运行时请保留完整文件夹。
+
+[desktop](desktop) 是桌面界面，[src](src) 是布点引擎，[profiles](profiles) 存放预设和参数定义。
+
+[使用说明](docs/使用说明.txt) · [个人配置说明](docs/个人配置说明.md) · [更新日志](更新日志.txt)
+
+## 作者与许可
+
+作者 **茶籽qnq**（Teaseedw）。感谢 @水沝_淼 的 [AutoPointStandalone](https://github.com/liushui7272/AutoPointStandalone)，为护边错位排点、轮廓和内部密度分开调节提供了思路。织点是独立开发的第三方工具，与 Live2D 公司无隶属关系。
+
+织点原创代码采用 [MIT 许可证](LICENSE)。示例中的腿套原画不在代码许可范围内。第三方组件保留各自许可。[Triangle 网格生成器](https://www.cs.cmu.edu/~quake/triangle.html)的商业分发需要另行获得许可。分发前请查看 [Triangle 说明](docs/notices/Triangle-README.txt) 和[第三方声明](docs/notices)。

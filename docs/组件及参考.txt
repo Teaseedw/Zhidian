@@ -1,0 +1,23 @@
+﻿织点 v0.2.3 测试版
+作者　茶籽qnq（全平台同名）
+QQ群　566951963
+感谢开源　@水沝_淼
+
+思路参考
+AutoPointStandalone   liushui7272   v1.0.5
+https://github.com/liushui7272/AutoPointStandalone/tree/b7e2488e17c849cb376c0761b8e4af067b57f759
+笔画三排错位、轮廓间距与内部密度分开设计，以及本地窗口调用独立布点引擎的思路。项目标明 GPL-3.0-only。
+织点的界面与计算流程为本地实现。采用项目之前积累的约束三角剖分、纹理追踪、覆盖检查和 cubism_bridge 文件读写逻辑。运行时无需 AutoPointStandalone。
+
+运行组件
+Microsoft .NET 8.0.22 / Windows Desktop x64
+Python 3.11.7
+NumPy 1.26.4
+SciPy 1.11.4
+Pillow 11.3.0
+Triangle Python binding 20250106   https://github.com/drufat/triangle
+Triangle mesh generator   https://www.cs.cmu.edu/~quake/triangle.html
+打包工具 PyInstaller 6.21.0
+本程序独立读写 .cmo3 工程，不含或调用 Live2D 的程序组件。未获得 Live2D 的官方认证或背书。
+Triangle 绑定的许可见 engine/_internal 下 triangle 的 dist-info 目录。底层 Triangle 的许可另有商业分发限制，见 https://www.cs.cmu.edu/~quake/triangle.html 。
+其余运行库许可见 notices 及 engine/_internal 中各组件的 dist-info 文件夹。

@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ApplicationIcon>woven.ico</ApplicationIcon>
+    <AssemblyName>织点</AssemblyName>
+    <RootNamespace>PointStudio</RootNamespace>
+    <Product>织点 测试版 · CMO3 离线布点</Product>
+    <Version>0.2.3</Version>
+    <InformationalVersion>v$(Version)</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+</Project>

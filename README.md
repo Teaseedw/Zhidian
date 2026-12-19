@@ -1,0 +1,53 @@
+# Zhidian · 织点
+
+**English** · [简体中文](README.zh-CN.md)
+
+<img align="right" src="docs/leg-warmer.png" width="330" alt="Leg warmer mesh with staggered outline rows and edges along the purple seam">
+
+Zhidian generates triangular meshes for artwork in existing Live2D Cubism `.cmo3` projects. It follows outlines, highlights, shadows and color boundaries. You can review one layer at a time, move individual vertices and save several batches together.
+
+**v0.2.3 beta** · Windows x64 · Chinese interface · Local processing
+
+In the leg warmer preview, the outside rows follow the hem. Inside the mesh, a chain of edges follows the purple seam through each bend.
+
+## Try it on a project
+
+1. Build the app with the commands below. Launch `织点.exe` and open a copy of a `.cmo3` project that includes its original artwork.
+2. Select a layer and click **预览当前层** (Preview). Zoom with the wheel and drag to pan. Use **单层参数** to adjust just this layer.
+3. Check several layers with Ctrl or Shift and click **布点勾选层** (Mesh selected). Inspect the results and repeat with the next group. **一键布点剩余** processes eligible layers that still have their initial mesh.
+4. Use **Ctrl+Shift+S** to save a new project. **Ctrl+S** also lets you replace the open file. Backups are optional and off by default. Check the result in Cubism, especially at extreme poses.
+
+<br clear="right">
+
+### Mesh controls
+
+| Goal | Setting |
+| --- | --- |
+| Keep an outline smooth | Choose two or three staggered rows. Adjust the distance between vertices along the outline separately from the gap between rows. |
+| Follow a highlight more closely | Increase **纹理重视度** (Texture weight). Raise **色界灵敏度** to pick up smaller color changes. |
+| Leave flat areas sparse | Turn off **空白处补点** (Fill flat areas). The mesh keeps its outline, texture edges and vertices required for coverage and connectivity. |
+| Match both sides | Use automatic symmetry and mirrored-pair detection, or force left–right, top–bottom or both axes on a layer. |
+| Reuse your settings | Estimate density and spacing from finished projects on your computer. Export the settings as a JSON profile. |
+
+The beta preserves existing clipping relationships. Some layers, including glued meshes, are protected. Review the report for skipped layers and recheck deformations after remeshing.
+
+## Build from source
+
+Use PowerShell on Windows x64 with Python 3.11 x64, pip and the .NET 8 SDK. Run these commands from the repository root.
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --only-binary=:all: -r requirements.txt
+.\.venv\Scripts\python.exe -B -m unittest discover -s tests
+.\build.ps1 -Python (Resolve-Path .\.venv\Scripts\python.exe).Path -UseCurrentEnvironment
+```
+
+The first build needs network access for dependencies and two checksum-verified Triangle source archives. Keep the entire `build-*/release/` folder together.
+
+The WinForms app lives in [desktop](desktop), the Python engine in [src](src), and the presets and parameter definitions in [profiles](profiles). The [user guide](docs/使用说明.txt), [profile guide](docs/个人配置说明.md) and [change log](更新日志.txt) are in Chinese.
+
+## Credits and licensing
+
+Created by **茶籽qnq** (Teaseedw). Thanks to @水沝_淼 for [AutoPointStandalone](https://github.com/liushui7272/AutoPointStandalone), which inspired the staggered outline rows and separate controls for outline and interior density. Zhidian is an independent project unaffiliated with Live2D Inc.
+
+The original Zhidian code is available under the [MIT License](LICENSE). The example artwork is excluded from the code license. Dependencies retain their own licenses. The [Triangle mesh generator](https://www.cs.cmu.edu/~quake/triangle.html) requires separate permission for commercial distribution. Review the [Triangle notices](docs/notices/Triangle-README.txt) and [third-party notices](docs/notices) before distributing a build.

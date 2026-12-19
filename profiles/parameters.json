@@ -1,0 +1,401 @@
+[
+  {
+    "key": "rows",
+    "label": "护边排数",
+    "type": "integer",
+    "min": 2,
+    "max": 3,
+    "default": 3,
+    "step": 1,
+    "unit": "排",
+    "description": "两排护住轮廓，三排在里面再加一排。很细的发丝会共用中线。",
+    "overridable": false,
+    "appliesTo": [
+      "normal",
+      "hair",
+      "jewel",
+      "face",
+      "body",
+      "skin",
+      "stroke"
+    ]
+  },
+  {
+    "key": "contactOffset",
+    "label": "贴边排内移",
+    "type": "number",
+    "min": 0,
+    "max": 16,
+    "default": 1,
+    "step": 0.25,
+    "unit": "px",
+    "description": "从线稿内边往填色处移。0 贴着线稿，两排调内排，三排调中排。",
+    "overridable": true,
+    "appliesTo": [
+      "normal",
+      "hair",
+      "jewel",
+      "face",
+      "body",
+      "skin"
+    ]
+  },
+  {
+    "key": "outerDistance",
+    "label": "外排距离",
+    "type": "number",
+    "min": 0,
+    "max": 96,
+    "default": 0,
+    "step": 0.25,
+    "unit": "px",
+    "description": "两排从线稿外边往外量，三排从中排往外量。0 自动。",
+    "overridable": true,
+    "appliesTo": [
+      "normal",
+      "hair",
+      "jewel",
+      "face",
+      "body",
+      "skin",
+      "stroke"
+    ]
+  },
+  {
+    "key": "innerDistance",
+    "label": "内排距离",
+    "type": "number",
+    "min": 0,
+    "max": 96,
+    "default": 0,
+    "step": 0.25,
+    "unit": "px",
+    "description": "从中排往图内量。0 自动。只在三排时使用。",
+    "overridable": true,
+    "appliesTo": [
+      "normal",
+      "hair",
+      "jewel",
+      "face",
+      "body",
+      "skin"
+    ]
+  },
+  {
+    "key": "edgeSpacing",
+    "label": "护边点距",
+    "type": "number",
+    "min": 0.6,
+    "max": 1.8,
+    "default": 1,
+    "step": 0.05,
+    "unit": "倍",
+    "description": "沿图层外轮廓，相邻两点隔多远。越大，点越稀。",
+    "overridable": true,
+    "appliesTo": [
+      "normal",
+      "hair",
+      "jewel",
+      "face",
+      "body",
+      "skin"
+    ]
+  },
+  {
+    "key": "edgeGap",
+    "label": "自动排距倍率",
+    "type": "number",
+    "min": 0.6,
+    "max": 1.6,
+    "default": 1,
+    "step": 0.05,
+    "unit": "倍",
+    "description": "排距填 0 时生效。越大，相邻两排离得越远。",
+    "overridable": true,
+    "appliesTo": [
+      "normal",
+      "hair",
+      "jewel",
+      "face",
+      "body",
+      "skin"
+    ]
+  },
+  {
+    "key": "smoothing",
+    "label": "轮廓平滑",
+    "type": "number",
+    "min": 0.5,
+    "max": 2,
+    "default": 1,
+    "step": 0.05,
+    "unit": "倍",
+    "description": "越大，转弯越圆滑。尖角太圆时调小。",
+    "overridable": true,
+    "appliesTo": [
+      "normal",
+      "hair",
+      "jewel",
+      "face",
+      "body",
+      "skin",
+      "stroke"
+    ]
+  },
+  {
+    "key": "symmetryMode",
+    "label": "强制对称",
+    "type": "integer",
+    "min": 0,
+    "max": 4,
+    "default": 0,
+    "step": 1,
+    "unit": "",
+    "description": "0 自动，1 左右，2 上下，3 双轴，4 关闭。以图层中心为轴。",
+    "overridable": false,
+    "appliesTo": [
+      "normal",
+      "hair",
+      "jewel",
+      "face",
+      "body",
+      "skin",
+      "stroke"
+    ]
+  },
+  {
+    "key": "density",
+    "label": "整体密度",
+    "type": "number",
+    "min": 0.05,
+    "max": 5,
+    "default": 1,
+    "step": 0.05,
+    "unit": "倍",
+    "description": "越大，整个图层的点越密。",
+    "overridable": true,
+    "appliesTo": [
+      "normal",
+      "hair",
+      "jewel",
+      "face",
+      "body",
+      "skin",
+      "stroke"
+    ]
+  },
+  {
+    "key": "detail",
+    "label": "内部密度",
+    "type": "number",
+    "min": 0.05,
+    "max": 5,
+    "default": 1,
+    "step": 0.05,
+    "unit": "倍",
+    "description": "只调图层里面的疏密，越大点越多。护边不变。",
+    "overridable": true,
+    "appliesTo": [
+      "normal",
+      "hair",
+      "jewel",
+      "face",
+      "body",
+      "skin"
+    ]
+  },
+  {
+    "key": "textureWeight",
+    "label": "纹理重视度",
+    "type": "number",
+    "min": 0,
+    "max": 5,
+    "default": 1,
+    "step": 0.1,
+    "unit": "倍",
+    "description": "越大，越仔细地沿高光、阴影和色块交界布点。0 关闭。",
+    "overridable": true,
+    "appliesTo": [
+      "normal",
+      "hair",
+      "jewel",
+      "face",
+      "body",
+      "skin"
+    ]
+  },
+  {
+    "key": "guideSensitivity",
+    "label": "色界灵敏度",
+    "type": "number",
+    "min": 0.4,
+    "max": 2.5,
+    "default": 1,
+    "step": 0.05,
+    "unit": "倍",
+    "description": "越大，越容易找到颜色相近的高光和阴影。",
+    "overridable": true,
+    "appliesTo": [
+      "normal",
+      "hair",
+      "jewel",
+      "face",
+      "body",
+      "skin"
+    ]
+  },
+  {
+    "key": "fillBlank",
+    "label": "空白处补点",
+    "type": "integer",
+    "min": 0,
+    "max": 1,
+    "default": 1,
+    "step": 1,
+    "unit": "",
+    "description": "0 关闭，1 开启。关闭后只留护边、纹理和连成网格必需的点。",
+    "overridable": true,
+    "appliesTo": [
+      "normal",
+      "hair",
+      "jewel",
+      "face",
+      "body",
+      "skin"
+    ]
+  },
+  {
+    "key": "fillSpacing",
+    "label": "空白补点间距",
+    "type": "number",
+    "min": 0.6,
+    "max": 5,
+    "default": 1,
+    "step": 0.05,
+    "unit": "倍",
+    "description": "只管空白处。越大，补的点越少。要停用请关闭「空白处补点」。",
+    "overridable": true,
+    "appliesTo": [
+      "normal",
+      "hair",
+      "jewel",
+      "face",
+      "body",
+      "skin"
+    ]
+  },
+  {
+    "key": "strokeSpacing",
+    "label": "细线点距",
+    "type": "number",
+    "min": 0.5,
+    "max": 2,
+    "default": 1,
+    "step": 0.05,
+    "unit": "倍",
+    "description": "只用于细线和绳带。沿线往前，越大点越稀。",
+    "overridable": true,
+    "appliesTo": [
+      "stroke"
+    ]
+  },
+  {
+    "key": "strokeMargin",
+    "label": "细线加宽",
+    "type": "number",
+    "min": -1.5,
+    "max": 8,
+    "default": 0,
+    "step": 0.1,
+    "unit": "px",
+    "description": "细线自动包边后，再加宽或收窄多少。负数收窄，也会影响线头。",
+    "overridable": true,
+    "appliesTo": [
+      "stroke"
+    ]
+  },
+  {
+    "key": "limit",
+    "label": "整模点数上限",
+    "type": "integer",
+    "min": 0,
+    "max": 10000000,
+    "default": 0,
+    "step": 1000,
+    "unit": "点",
+    "description": "整份工程最多允许多少点，包含未选图层。0 不限。",
+    "overridable": false,
+    "appliesTo": [
+      "normal",
+      "hair",
+      "jewel",
+      "face",
+      "body",
+      "skin",
+      "stroke"
+    ]
+  },
+  {
+    "key": "minLayerSize",
+    "label": "跳过小图层",
+    "type": "integer",
+    "min": 0,
+    "max": 65535,
+    "default": 0,
+    "step": 1,
+    "unit": "px",
+    "description": "可见部分的长边不超过这个尺寸就跳过。0 不跳过。",
+    "overridable": false,
+    "appliesTo": [
+      "normal",
+      "hair",
+      "jewel",
+      "face",
+      "body",
+      "skin",
+      "stroke"
+    ]
+  },
+  {
+    "key": "alphaThreshold",
+    "label": "Alpha 阈值",
+    "type": "integer",
+    "min": 0,
+    "max": 254,
+    "default": 0,
+    "step": 1,
+    "unit": "",
+    "description": "忽略透明度很高的像素，越大忽略得越多。0 保留所有可见部分。",
+    "overridable": false,
+    "appliesTo": [
+      "normal",
+      "hair",
+      "jewel",
+      "face",
+      "body",
+      "skin",
+      "stroke"
+    ]
+  },
+  {
+    "key": "canvasAdapt",
+    "label": "按画布占比降密",
+    "type": "integer",
+    "min": 0,
+    "max": 100,
+    "default": 0,
+    "step": 5,
+    "unit": "%",
+    "description": "图层占画布越小，减掉的点越多。0 关闭，100 最强。",
+    "overridable": false,
+    "appliesTo": [
+      "normal",
+      "hair",
+      "jewel",
+      "face",
+      "body",
+      "skin",
+      "stroke"
+    ]
+  }
+]

@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "name": "默认",
+  "params": {
+    "rows": 3,
+    "density": 1,
+    "detail": 1,
+    "minLayerSize": 0,
+    "limit": 0,
+    "edgeSpacing": 1,
+    "edgeGap": 1,
+    "smoothing": 1,
+    "guideSensitivity": 1,
+    "fillSpacing": 1,
+    "strokeSpacing": 1,
+    "strokeMargin": 0
+  },
+  "overrides": {}
+}
