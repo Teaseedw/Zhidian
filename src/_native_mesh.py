@@ -249,11 +249,15 @@ def replace_mesh(model, cmd, *, dry_run=False):
     extensions = [model.resolve(e) for e in field(base, "_extensions")]
     check_extensions(model, extensions)
     guid = field(drawable, "guid").get("uuid")
+    bound = set()
     for glue in model.root.iter("CGlueSource"):
-        for name in ("targetArtMeshA_guid", "targetArtMeshB_guid"):
+        for offset,name in enumerate(("targetArtMeshA_guid", "targetArtMeshB_guid")):
             target = field(glue, name)
             if target is not None and target.get("uuid") == guid:
-                raise ValueError("已绑定胶水，跳过此层")
+                if cmd.get("keepGlue") is not True:
+                    raise ValueError("此层有胶水，需先确认解除保护")
+                pairs_uid = _array(field(glue, "bindVertexUids"), 2, int)
+                bound.update(pair[offset] for pair in pairs_uid)
     edits = [field(e, "editableMesh") for e in extensions if e.tag == "CEditableMeshExtension"]
     if len(edits) != 1 or edits[0] is None:
         raise ValueError("ArtMesh must have one editable mesh extension")
@@ -287,6 +291,23 @@ def replace_mesh(model, cmd, *, dry_run=False):
     else:
         uv = _affine_uvs(old, pairs(mesh, "uvs"), old_tris, new, tris)
 
+    old_ids = _array(field(edit, "pointUid"), 1, int)
+    if len(old_ids) != len(old):
+        raise ValueError("source editor UID count differs from source vertex count")
+    held = {}
+    if bound:
+        by_point = {point:index for index,point in enumerate(new)}
+        old_uv = pairs(mesh, "uvs")
+        for index,(uid,) in enumerate(old_ids):
+            if uid not in bound:continue
+            if old[index] not in by_point:
+                raise ValueError("胶水连接点已移动或删除，请保留原连接点")
+            dest=by_point[old[index]]
+            held[dest]=index
+            uv[dest]=old_uv[index]
+        if len(held)!=len(bound):
+            raise ValueError("胶水引用的原顶点不存在")
+
     # Collect all mutations before committing. Every unchanged keyform attribute,
     # binding, form GUID, drawable setting and texture link stays on its original node.
     writes = []
@@ -315,15 +336,21 @@ def replace_mesh(model, cmd, *, dry_run=False):
                 _validate_intersections(old, old_tris)
                 weights = _source_weights(old, old_tris, new)
             moved = [_interpolate(original, indices, w) for indices, w in weights]
-            try:
-                if _winding(original, old_tris, "old keyform") != _winding(moved, tris, "new keyform"):
-                    raise ValueError("winding")
-            except ValueError as exc:
-                raise ValueError("关键形存在翻面或退化，无法安全迁移，请调整密度或手动修点") from exc
+            # A source pose can already contain a fold. Do not reject a clean
+            # replacement simply because one original triangle was inverted.
+            import numpy as np
+            def directions(vertices, faces):
+                a,b,c=np.asarray(vertices)[np.asarray(faces)].transpose(1,0,2)
+                u,v=b-a,c-a
+                return np.sign(u[:,0]*v[:,1]-u[:,1]*v[:,0])
+            before,after=directions(original,old_tris),directions(moved,tris)
+            if (before[0] and np.all(before==before[0]) and np.any(after!=before[0])) or (
+                    before.any() and not after.any()):
+                raise ValueError("迁移后关键形翻面或退化，请调整密度或手动修点")
+        if held:
+            moved=list(moved)
+            for j,index in held.items():moved[j]=original[index]
         stage(form, "positions", moved)
-    old_ids = _array(field(edit, "pointUid"), 1, int)
-    if len(old_ids) != len(old):
-        raise ValueError("source editor UID count differs from source vertex count")
     known = dict(zip(old, old_ids))
     next_uid = max(int(edit.get("nextPointUid")), max(i for i, in old_ids) + 1)
     uids = []

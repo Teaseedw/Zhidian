@@ -14,8 +14,8 @@ internal sealed partial class Studio
     private readonly Label adaptUnit=TextLabel("%",9,false,Ui.Dim);
     private readonly Label filterHint=TextLabel("",9,false,Ui.Dim);
     private decimal lastThreshold;
-    private (decimal Alpha,decimal Adapt) GlobalFilters=>(alphaThreshold.Value,canvasAdapt.Value);
-    private (decimal Alpha,decimal Adapt) lastFilters;
+    private (decimal Alpha,decimal Adapt,decimal Contrast) GlobalFilters=>(alphaThreshold.Value,canvasAdapt.Value,profile.Params["sizeContrast"]);
+    private (decimal Alpha,decimal Adapt,decimal Contrast) lastFilters;
     // A preview or an explicit rebuild should follow geometry edits. Save
     // Prepared / Fill Remaining still use the confirmed mesh verbatim.
     private readonly Dictionary<string,string> preparedFilters=new();
@@ -24,10 +24,10 @@ internal sealed partial class Studio
         var local=single.GetValueOrDefault(id);
         var config=local?.Profile??profile;
         string kind=local?.Category??Types[category.SelectedIndex];
-        var stamp=new System.Text.StringBuilder($"{kind}|{alphaThreshold.Value}|{canvasAdapt.Value}");
+        var stamp=new System.Text.StringBuilder($"{kind}|{GlobalFilters}");
         foreach(var d in Profile.Definitions)
         {
-            if(d.Key is "limit" or "minLayerSize" or "alphaThreshold" or "canvasAdapt")continue;
+            if(d.Key is "limit" or "minLayerSize" or "alphaThreshold" or "canvasAdapt" or "sizeContrast")continue;
             stamp.Append('|').Append(config.Params[d.Key].ToString("G29"));
             foreach(var (code,group) in config.Overrides)
                 if((kind=="auto"||kind==code)&&group.TryGetValue(d.Key,out var value))
@@ -59,7 +59,7 @@ internal sealed partial class Studio
         layers.IsPrepared=row=>prepared.ContainsKey(row.Id);
         string note="0～65535 px。"+Profile.ByKey("minLayerSize").Description+" 已经布好、待保存的网格不会被丢弃。";
         foreach(var c in new Control[]{smallSize,smallLabel,pxLabel})tips.SetToolTip(c,note);
-        tips.SetToolTip(unlock,"多选已绑定变形器、参数或锁定的图层。仅对本次打开的工程有效，不改变原工程锁定状态。");
+        tips.SetToolTip(unlock,"Ctrl 点选、Shift 连选保护层后点击此处一次解锁。未选择时可一键解除全部。仅对本次打开的工程有效，不改变原工程锁定状态。");
         tips.SetToolTip(prepare,"按当前参数重新生成勾选层，暂不写文件。已手动修改的层保持不动。");
         tips.SetToolTip(saveReady,"保存或另存全部批次和手动修改，保留此前已保存的结果。不受当前勾选影响。");
         smallSize.ValueChanged+=(_,_)=>ChangedSettings();
@@ -115,18 +115,41 @@ internal sealed partial class Studio
             MessageBox.Show(this,current.Path+"\r\n"+current.Reason,"保留原网格",MessageBoxButtons.OK,MessageBoxIcon.Information);
             return;
         }
+        var marked=all.Where(x=>x.MarkedForUnlock).ToArray();
+        if(marked.Length>0 && (current==null || current.MarkedForUnlock))
+        {
+            ApplyUnlock(marked,true);
+            return;
+        }
         using var dialog=new UnlockDialog(all,current,search.Text);
         if(dialog.ShowDialog(this)==DialogResult.OK) ApplyUnlock(dialog.Chosen,dialog.KeepSelection);
     }
     private void ApplyUnlock(IEnumerable<Layer> requested,bool keep)
     {
         var chosen=requested.Distinct().ToArray();
-        var valid=chosen.Where(it=>it.CanUnlock&&!it.Glued&&!it.Safe).ToArray();
-        var blocked=chosen.Where(it=>it.Glued||!it.CanUnlock).ToArray();
+        var valid=chosen.Where(it=>it.CanUnlock&&!it.Safe).ToArray();
+        var glued=valid.Where(it=>it.Glued).ToArray();
+        if(glued.Length>0)
+        {
+            var names=string.Join("\r\n",glued.Take(6).Select(x=>x.Path+"  ·  "+x.Id));
+            if(glued.Length>6)names+="\r\n…";
+            if(!smoke)
+            {
+                var answer=MessageBox.Show(this,
+                $"选中了 {glued.Length} 个胶水图层。重新布点可能改变胶水权重和接缝变形，建议先备份工程。\r\n\r\n{names}\r\n\r\n确定解除这些胶水层的保护吗？选「否」只处理其他层，选「取消」停止本次操作。",
+                "确认解除胶水层保护",MessageBoxButtons.YesNoCancel,MessageBoxIcon.Warning,
+                MessageBoxDefaultButton.Button3);
+                if(answer==DialogResult.Cancel)return;
+                if(answer==DialogResult.Yes)foreach(var layer in glued)layer.GlueConfirmed=true;
+            }
+            valid=valid.Where(it=>!it.Glued||it.GlueConfirmed).ToArray();
+        }
+        var blocked=chosen.Where(it=>!it.CanUnlock).ToArray();
         if(!smoke&&blocked.Length>0)
             ShowInfo($"跳过 {blocked.Length} 层，保留原网格",string.Join("\r\n",blocked.Select(it=>it.Path+"  ·  "+it.Reason)));
         if(valid.Length==0)return;
         if(!keep)foreach(var row in all)row.Picked=false;
+        foreach(var row in chosen)row.MarkedForUnlock=false;
         foreach(var row in valid){row.Safe=true;row.Picked=true;}
         refreshing=true;
         try {filter.SelectedIndex=keep?0:3;search.Clear();}finally{refreshing=false;}
@@ -180,7 +203,7 @@ internal sealed class UnlockDialog:DeskDialog
         if(current!=null){chosen.Add(current);keep.Checked=source.Any(x=>x.Unlocked&&x.Picked);}
         LabelAt("选择要重新布点的图层",19,10,420,31,12,true,Ui.Deep);
         LabelAt("仅本次解锁。关键形将按原网格插值，局部变形可能有差异，保存后请检查。",20,42,690,24);
-        LabelAt("胶水和不支持的绑定会跳过并提示。原工程、变形器和图层锁定状态保持不变。",20,66,690,23,9,false,Ui.Dim);
+        LabelAt("胶水层需要另行确认。可在主图层树按 Ctrl 点选、Shift 连选，再点「解除保护」。",20,66,690,23,9,false,Ui.Dim);
         Place(query,20,101,422,29);
         var select=Place(new ActionButton("全选搜索结果"),453,98,137,31);
         var clear=Place(new ActionButton("清空选择"),599,98,110,31);
@@ -188,6 +211,13 @@ internal sealed class UnlockDialog:DeskDialog
         list.Font=Ui.Font(10);
         info=LabelAt("",20,431,695,29,9,true,Ui.Teal);
         Place(keep,20,478,188,33);
+        var unlockAll=Place(new ActionButton("一键解除全部保护"),222,475,188,36);
+        unlockAll.Enabled=locked.Any(x=>x.CanUnlock);
+        unlockAll.Click+=(_,_)=>{
+            chosen.Clear();
+            chosen.UnionWith(locked.Where(x=>x.CanUnlock));
+            DialogResult=DialogResult.OK;
+        };
         var cancel=Place(new ActionButton("取消"),464,475,87,36);
         Place(ok,560,475,149,36);
         cancel.DialogResult=DialogResult.Cancel;CancelButton=cancel;
@@ -213,14 +243,14 @@ internal sealed class UnlockDialog:DeskDialog
         {
             list.Items.Clear();
             foreach(var x in shown)
-                list.Items.Add($"{(x.CanUnlock?"可解锁":x.Glued?"胶水跳过":"只读跳过")}    {x.Path}    ·    {x.Id}    ·    {x.Points} 点    ·    {x.Reason}",chosen.Contains(x));
+                list.Items.Add($"{(!x.CanUnlock?"只读跳过":x.Glued?"胶水需确认":"可解锁")}    {x.Path}    ·    {x.Id}    ·    {x.Points} 点    ·    {x.Reason}",chosen.Contains(x));
         }
         finally {list.EndUpdate();updating=false;}
         UpdateSummary();
     }
     private void UpdateSummary()
     {
-        int valid=chosen.Count(x=>x.CanUnlock&&!x.Glued);
+        int valid=chosen.Count(x=>x.CanUnlock);
         info.Text=$"显示 {shown.Length} 层     已选 {chosen.Count} 层     可解锁 {valid} 层     跳过 {chosen.Count-valid} 层";
         ok.Enabled=chosen.Count>0;
     }

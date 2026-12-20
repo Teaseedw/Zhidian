@@ -56,7 +56,7 @@ def _unpack(data, size):
     return np.asarray(points, dtype=float), np.asarray(triangles, dtype=np.int32)
 
 
-def validate(data, image, transform, *, check_crossings=True):
+def validate(data, image, transform, *, check_crossings=True, glued_source=None):
     """Check submitted faces without silently rebuilding their connectivity."""
     q, t = _unpack(data, image.size)
     # Evaluate using the same float32 canvas positions as the file writer.
@@ -80,6 +80,10 @@ def validate(data, image, transform, *, check_crossings=True):
             raise ValueError('存在连边交叉、三角形重叠或顶点落在未切开的边上') from exc
     # Hand edits do not retain the generator's source edge roles.
     tags = (np.empty((0, 2), dtype=np.int32), np.empty(0, dtype='U1'))
-    mesh, stats = weave.check((q, t, *tags), np.asarray(image.getchannel('A')), transform)
+    if glued_source is not None:
+        from linked_mesh import check_glued
+        mesh,stats=check_glued(q,t,np.asarray(image.getchannel('A')),transform,glued_source)
+    else:
+        mesh, stats = weave.check((q, t, *tags), np.asarray(image.getchannel('A')), transform)
     stats.update(type='手工网格', category='manual')
     return mesh, stats

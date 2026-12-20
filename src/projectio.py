@@ -120,6 +120,39 @@ def _parts(doc):
     return result
 
 
+def _part_order(doc):
+    # Cubism stores the Parts palette separately from the drawable table.
+    # Keep intervening drawables and duplicate folder names in their own slots.
+    rank={}
+    f=doc.field
+    for part in doc.root.iter('CPartSource'):
+        children=f(part,'_childGuids')
+        if children is None:
+            continue
+        for pos,child in enumerate(children):
+            uid=_attr(doc.resolve(child),'uuid')
+            if uid:rank.setdefault(uid,pos)
+    return rank
+
+
+def _glue_pins(doc, guid, edit):
+    f=doc.field
+    ids=list(map(int,_text(f(edit,'pointUid')).split()))
+    lookup={u:index for index,u in enumerate(ids)}
+    _fail(len(lookup)==len(ids),"胶水顶点编号重复")
+    pins=set()
+    for glue in doc.root.iter("CGlueSource"):
+        for offset,side in enumerate(('targetArtMeshA_guid','targetArtMeshB_guid')):
+            if _attr(f(glue,side),'uuid')!=guid:continue
+            links=f(glue,'bindVertexUids')
+            values=list(map(int,_text(links).split()))
+            _fail(len(values)%2==0 and len(values)==int(_attr(links,'count') or -1),"胶水顶点列表无效")
+            for uid in values[offset::2]:
+                _fail(uid in lookup,"找不到胶水绑定的顶点")
+                pins.add(lookup[uid])
+    return sorted(pins)
+
+
 def _is_quad(xy, faces, edit, field):
     if len(xy) != 4 or len(faces) != 2 or edit.get("nextPointUid") != "4":
         return False
@@ -202,11 +235,16 @@ class Project:
             except (KeyError, TypeError, AttributeError, ValueError, IndexError,
                     OverflowError, np.linalg.LinAlgError) as exc:
                 item["reason"] = str(exc) or "不支持该图层的工程结构"
-            if item["glued"]:
-                item.update(safe=False, canUnlock=False, reason="已绑定胶水，保留原网格")
             entry["reason"] = item["reason"]
             self.items.append(item)
         _fail(self.items, "未找到可识别的 ArtMesh")
+        rank=_part_order(doc)
+        fallback={}
+        for row in self.items:
+            for guid in [*row["folderIds"],row["guid"]]:
+                fallback.setdefault(guid,len(fallback))
+        self.items.sort(key=lambda row:tuple((rank.get(g,10**9),fallback[g])
+                          for g in [*row["folderIds"],row["guid"]]))
         usage = Counter(rec.get("filename") for rec in self._records.values())
         for rec in self._records.values():
             rec["shared"] = usage[rec.get("filename")] > 1
@@ -240,7 +278,6 @@ class Project:
         _fail(len(xy) >= 3 and len(faces) and faces.min() >= 0 and faces.max() < len(xy),
               "无有效原网格")
         entry.update(xy=xy, faces=faces, matrix=matrix, shift=shift)
-        _fail(not glued, "已绑定胶水")
         _fail(item["keys"] > 0, "缺少关键形")
         reasons = []
         if locked:
@@ -257,6 +294,9 @@ class Project:
         if morph is not None and len(morph):
             reasons.append("混合形状")
         edit = _editor(doc, base)
+        if glued:
+            entry["gluePins"]=_glue_pins(doc,entry["guid"],edit)
+            reasons.insert(0,"已绑定胶水，确认后保留连接点重布")
         item["default"] = _is_quad(xy, faces, edit, f)
         orig = _read(f(m, "positions"))
         forms = mesh_forms(doc, m)
@@ -285,13 +325,13 @@ class Project:
         if reasons:
             item.update(canUnlock=True, reason=" · ".join(reasons))
 
-    def unlock(self, ids):
+    def unlock(self, ids, confirmed=()):
         """Only change the permissions of this in-memory request, never Cubism locks."""
         if not isinstance(ids, list) or any(not isinstance(k, str) or k not in self._records for k in ids):
             raise ValueError("解除保护的图层 ID 无效")
         chosen = set(ids)
         for row in self.items:
-            if row["id"] in chosen and row["canUnlock"] and not row["glued"]:
+            if row["id"] in chosen and row["canUnlock"] and (not row["glued"] or row["id"] in confirmed):
                 row["safe"] = True
                 self._records[row["id"]]["reason"] = ""
 
@@ -318,7 +358,8 @@ class Project:
             after,_ = raster(rounded,t,alpha)
             _fail(not np.any((alpha>0) & ((before>0)!=(after>0))),
                   "此层只使用共享贴图的一部分，不能改变可见裁切范围")
-        return dict(id=key, points=coord.tolist(), uvs=uv.tolist(), triangles=t.tolist())
+        return dict(id=key, points=coord.tolist(), uvs=uv.tolist(), triangles=t.tolist(),
+                    keepGlue="gluePins" in entry)
 
     def check_transfer(self, key, xy, faces):
         replace_mesh(self._doc, self._replacement(key, xy, faces), dry_run=True)

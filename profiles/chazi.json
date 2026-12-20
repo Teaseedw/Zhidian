@@ -3,18 +3,20 @@
   "name": "茶籽qnq · 默认",
   "params": {
     "rows": 3,
-    "density": 1,
-    "detail": 1,
+    "density": 0.5,
+    "detail": 0.5,
     "minLayerSize": 0,
-    "limit": 110000
+    "limit": -1,
+    "textureWeight": 2.0,
+    "sizeContrast": 1.0
   },
   "overrides": {
     "face": {
-      "density": 1.1
+      "density": 0.55
     },
     "body": {
-      "density": 0.76,
-      "detail": 0.85,
+      "density": 0.38,
+      "detail": 0.425,
       "fillSpacing": 1.2
     },
     "skin": {

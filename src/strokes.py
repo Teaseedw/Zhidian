@@ -300,4 +300,24 @@ def candidates(alpha, rows, density, force=False, *, rgba=None, smoothing=1., st
         if np.min(abs(cross))<.01 or any(np.ptp(np.sign(x))!=0 for x in np.split(cross,np.cumsum([len(f) for f in faces])[:-1])):
             continue
         t[cross<0]=t[cross<0][:,[0,2,1]]
+        if not loop:
+            # Collapse the two shoulders only where a stroke actually tapers.
+            # Keep the ordinary candidate available if coverage fails.
+            point=q.copy()
+            remap=np.arange(len(q))
+            for i,other in ((0,1),(count-1,count-2)):
+                run=positions[i]+(1 if i==0 else -1)*min(length*.3,2.5*step)
+                if np.interp(positions[i],s,reach)>.78*np.interp(run,s,reach):
+                    continue
+                direction=axis[i]-axis[other]
+                direction/=max(1.e-6,np.linalg.norm(direction))
+                point[i]=.5*(a[i]+b[i])+.64*step*direction
+                remap[i+count]=i
+            if np.any(remap!=np.arange(len(q))):
+                kept,ix=np.unique(remap,return_inverse=True)
+                tri=ix[t]
+                edge=ix[np.vstack(edges)]
+                valid=edge[:,0]!=edge[:,1]
+                tri=tri[np.all(np.diff(np.sort(tri,axis=1),axis=1)>0,axis=1)]
+                yield (point[kept],tri,edge[valid],np.array(tags)[valid]),'细线与绳带'
         yield (q,t,np.vstack(edges),np.array(tags)), ('闭合线稿' if loop else '细线与绳带')

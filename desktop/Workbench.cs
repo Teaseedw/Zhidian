@@ -45,7 +45,7 @@ internal sealed partial class Studio
         tips.SetToolTip(figure,"缩放至立绘范围。");
         tips.SetToolTip(local,"以所选图层为中心放大显示。");
         tips.SetToolTip(advanced,"查看参数含义，调整护边、色界、补点间距和分类配置。");
-        tips.SetToolTip(reset,"恢复茶籽默认配置，保留单独设置的图层。");
+        tips.SetToolTip(reset,"恢复「配置 → 更改默认设置」中保存的参数，保留单独设置的图层。");
         full.Click+=(_,_)=>locator.ResetZoom();
         figure.Click+=(_,_)=>locator.FocusFigure();
         local.Click+=(_,_)=>locator.FocusLayer();
@@ -206,6 +206,8 @@ internal sealed partial class Studio
     }
     private void ShowProfile(string? automatic=null)
     {
+        fields[4].Text=limit.Value<0?(all.Length==0?"上限 · 自动":"自动 "+(all.Length*100L).ToString("N0")):"整模点数上限";
+        tips.SetToolTip(fields[4],Profile.ByKey("limit").Hint);
         var kind=category.SelectedIndex<=0?automatic:Types[category.SelectedIndex];
         var settings=kind==null?null:profile.Overrides.GetValueOrDefault(kind);
         var tags=string.Join("\r\n",profile.Overrides.Select(pair=>

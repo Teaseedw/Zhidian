@@ -18,7 +18,7 @@ def classify(path, category="auto"):
         return category
     p = str(path).replace("\\", "/").lower()
     tail = p.split('/')[-1]
-    if any(k in tail for k in ('脸底','脸皮','脸肤','脸部底色','肤色','面皮','skin','face base')):
+    if any(k in tail for k in ('脸底','脸皮','脸肤','脸部底色','面皮','顔肌','face skin','faceskin','face_skin','face base','facebase')):
         return 'skin'
     if any(k in p for k in ('耳环','耳饰','珍珠','项链','宝石','金珠','翡翠','绿珠','jewel','gem','bead','pearl')):
         return 'jewel'
@@ -489,6 +489,17 @@ def _add_interior(g, rgba, sd, pad, pitch, gap, kind, detail, rows,
             ref=cKDTree(g.points)
     elif not guide_paths:
         stride=max(stride*1.15,min(w,h)*.14/math.sqrt(detail))
+    flat=False
+    if not skin and not guide_paths:
+        # Ignore the coloured outline and antialias fringe. A thin component
+        # without a measurable interior still follows the ordinary rules.
+        core=sd[pad:pad+h,pad:pad+w]>edge_inset+.5*pitch
+        colors=rgba[:,:,:3][core]
+        if len(colors)>=32:
+            lo,hi=np.percentile(colors[::max(1,len(colors)//8192)],[5,95],axis=0)
+            flat=np.max(hi-lo)<=12
+            if flat:
+                stride=max(stride*1.55,3.15*pitch/math.sqrt(detail))
     # Keep the regular lattice for broad, uninterrupted areas.
     stride *= fill_spacing
     first_support=len(g.points)
@@ -506,7 +517,7 @@ def _add_interior(g, rgba, sd, pad, pitch, gap, kind, detail, rows,
     # stations. A flat layer with a working lattice needs no second pass.
     if not skin and (guide_paths or len(g.points)==first_support):
         _fill_gaps(g,alpha,sd,pad,pitch,edge_inset,stride,ref,near,first_support)
-    elif not skin and stride>3.4*pitch*fill_spacing:
+    elif not skin and not flat and stride>3.4*pitch*fill_spacing:
         # A wide flat area has a much sparser lattice than its boundary.
         # Bridge the jump only where a run of short edges would fan out.
         step=pitch*fill_spacing/max(.25,min(1.,math.sqrt(detail)))
@@ -565,6 +576,41 @@ def _fill_gaps(g,alpha,sd,pad,pitch,inset,stride,ref,near,first_support):
         if available[i]:
             g.point(p[i])
             available[nearby.query_ball_point(p[i],separation)]=False
+
+
+def _pointed_caps(q,pitch,alpha):
+    """Replace rounded convex turnarounds with a single extended apex."""
+    if len(q)<9:return q
+    s=_arc(_closed(q))
+    radius=min(2.2*pitch,s[-1]*.18)
+    if radius<3:return q
+    left,right=[_interp(s,_closed(q),(s[:-1]+sign*radius)%s[-1])-q for sign in (-1,1)]
+    u,v=[x/np.maximum(1.e-6,np.linalg.norm(x,axis=1)[:,None]) for x in (left,right)]
+    score=(u*v).sum(1)
+    keep=np.ones(len(q),bool)
+    blocked=np.zeros(len(q),bool)
+    h,w=alpha.shape
+    for i in np.argsort(-score,kind='stable'):
+        if score[i]<.32:break
+        if blocked[i]:continue
+        axis=-(u[i]+v[i])
+        axis/=np.linalg.norm(axis)
+        # The two flanks must enclose actual paint, not a thin notch.
+        x,y=np.floor(q[i]-.75*radius*axis).astype(int)
+        if not (0<=x<w and 0<=y<h and alpha[y,x]):continue
+        arc=abs(s[:-1]-s[i])
+        arc=np.minimum(arc,s[-1]-arc)
+        cap=arc<.90*pitch
+        if (cap&blocked).any():continue
+        # Keep both shoulders. Only merge stations on the flat end.
+        drop=cap&(((q-q[i])@axis)>-.50*pitch)
+        drop[i]=False
+        if keep.sum()-drop.sum()<6:continue
+        keep[drop]=False
+        blocked|=arc<radius
+        q[i]+=(q[drop].mean(0)-q[i])*.5 if drop.any() else 0.
+        q[i]+=axis*min(.65*pitch,.46*radius)
+    return q[keep]
 
 
 def _shared_tips(q,pitch,alpha,g):
@@ -895,6 +941,8 @@ def _contour_graph(rgba, step, rows, kind, detail, *, edge_spacing=1.,
                     center=np.array([xs.mean()+x0,ys.mean()+y0])+.5-pad
                     radius=max(2.8,min(3.5,outside))
                     q=center+radius*np.array([[0.,-1.],[.866,.5],[-.866,.5]])
+            if role==1 and not hole and kind in ('hair','face'):
+                q=_pointed_caps(q,outer_pitch,a)
             if role==3 and contacts is not None and len(q)>=3:
                 # Leave room for the fitted rim through a taper. Retain
                 # intact runs of the support loop only where they fit.
@@ -1088,7 +1136,7 @@ def _support_rim(q,t,alpha,pk,segments,markers):
     return q,pk
 
 
-def _finish(g, a):
+def _finish(g, a, pitch=6.):
     tags=np.array(['','outer','rim','inner','guide','axis'])
     # A rectangular safety envelope is discarded after checking paint coverage.
     def solve(convex):
@@ -1132,8 +1180,13 @@ def _finish(g, a):
         return out
     if out is not None:
         yy,xx=np.where(out)
-        for x,y in zip(xx[::max(1,len(xx)//180)],yy[::max(1,len(yy)//180)]):
-            g.point([x+.5,y+.5])
+        # Group coverage repairs spatially. Sampling consecutive missing
+        # pixels used to leave a dense line beside isolated sharp turns.
+        stride=max(2.,pitch*.55)
+        cells=np.floor(np.c_[xx,yy]/stride).astype(int)
+        ids=np.unique(cells,axis=0,return_index=True)[1]
+        for i in ids[::max(1,math.ceil(len(ids)/180))]:
+            g.point([xx[i]+.5,yy[i]+.5])
     h,w=a.shape
     for p in [(-2,-2),(w+2,-2),(w+2,h+2),(-2,h+2)]:
         g.point(p)
@@ -1167,4 +1220,4 @@ def generate(image, path, rows=3, density=1.0, detail=1.0, category='auto', *,
                          sensitivity=sensitivity,fill_spacing=fill_spacing,fill_blank=fill_blank,
                          texture_weight=texture_weight,contact_offset=contact_offset,
                          outer_distance=outer_distance,inner_distance=inner_distance)
-    return _finish(graph,rgba[:,:,3])
+    return _finish(graph,rgba[:,:,3],step*edge_spacing)

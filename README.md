@@ -2,13 +2,13 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-**[Download Zhidian v0.2.4 for Windows x64 (ZIP)](https://github.com/Teaseedw/Zhidian/releases/download/v0.2.4/Zhidian-v0.2.4-Windows-x64.zip)** · [Release notes](https://github.com/Teaseedw/Zhidian/releases/tag/v0.2.4)
+**[Download Zhidian v0.2.5 for Windows x64 (ZIP)](https://github.com/Teaseedw/Zhidian/releases/download/v0.2.5/Zhidian-v0.2.5-Windows-x64.zip)** · [Release notes](https://github.com/Teaseedw/Zhidian/releases/tag/v0.2.5)
 
 <img align="right" src="docs/leg-warmer.png" width="330" alt="Leg warmer mesh with staggered outline rows and edges along the purple seam">
 
 Zhidian generates triangular meshes for artwork in existing Live2D Cubism `.cmo3` projects. It follows outlines, highlights, shadows and color boundaries. You can review one layer at a time, move individual vertices and save several batches together.
 
-**v0.2.4 beta** · Windows x64 · Chinese interface · Local processing
+**v0.2.5 beta** · Windows x64 · Chinese interface · Local processing
 
 In the leg warmer preview, the outside rows follow the hem. Inside the mesh, a chain of edges follows the purple seam through each bend.
 
@@ -21,10 +21,17 @@ In the leg warmer preview, the outside rows follow the hem. Inside the mesh, a c
 
 <br clear="right">
 
+### Defaults
+
+Overall and interior density start at 0.5 and texture weight at 2. Save your preferences under **配置 → 更改默认设置**. The automatic vertex budget is 100 times the number of ArtMesh layers. Set the budget to 0 to remove the cap.
+
+Read the advanced settings and preview one layer before processing the rest. When a face outline and its base match in the same group, Zhidian reuses the outline vertices and adds a few interior points.
+
 ### Mesh controls
 
 | Goal | Setting |
 | --- | --- |
+| Give small parts more detail | **大小区分度** adjusts density by visible canvas area. It defaults to 1. At 0 the adjustment is off. Increase it up to 3 for a stronger effect. |
 | Keep an outline smooth | Choose two or three staggered rows. Adjust the distance between vertices along the outline separately from the gap between rows. |
 | Follow a highlight more closely | Increase **纹理重视度** (Texture weight). Raise **色界灵敏度** to pick up smaller color changes. |
 | Fill gaps between texture lines | Enable **空白处补点** (Fill flat areas). Reduce **空白补点间距** for a denser mesh. Run **布点勾选层** again on layers you already meshed. |
@@ -32,7 +39,7 @@ In the leg warmer preview, the outside rows follow the hem. Inside the mesh, a c
 | Match both sides | Use automatic symmetry and mirrored-pair detection, or force left–right, top–bottom or both axes on a layer. |
 | Reuse your settings | Estimate density and spacing from finished projects on your computer. Export the settings as a JSON profile. |
 
-The beta preserves existing clipping relationships. Some layers, including glued meshes, are protected. Review the report for skipped layers and recheck deformations after remeshing.
+Existing clipping masks are preserved. Use Ctrl or Shift to select protected layers, then press Ctrl+U to unlock them. Glued meshes require confirmation and keep their bound vertices. Controllers that depend on the old mesh can still prevent remeshing. Check the report and review seams and deformations in Cubism.
 
 ## Build from source
 

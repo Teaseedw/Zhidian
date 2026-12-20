@@ -62,9 +62,9 @@ internal sealed class LayerEditor:DeskDialog
         kind.Items.Add("自动识别");kind.Items.AddRange(Profile.Categories.Values.Cast<object>().ToArray());
         kind.SelectedIndex=Math.Max(0,Array.IndexOf(codes,basis.Category));
         Place(kind,123,84,162,28);
-        LabelAt("阈值、画布降密与点数上限沿用统一参数。",427,80,358,34,9,false,Ui.Teal);
+        LabelAt("阈值、大小区分度、画布降密与上限沿用统一参数。",427,80,358,34,9,false,Ui.Teal);
         var help=LabelAt("把鼠标放在参数上查看说明。绿色数字是可调范围。",23,455,785,35,9.5f,true,Ui.Teal);
-        var fields=Profile.Definitions.Where(d=>d.Key is not ("limit" or "minLayerSize" or "alphaThreshold" or "canvasAdapt")).ToArray();
+        var fields=Profile.Definitions.Where(d=>d.Key is not ("limit" or "minLayerSize" or "alphaThreshold" or "canvasAdapt" or "sizeContrast")).ToArray();
         int rows=(fields.Length+1)/2;
         for(int i=0;i<fields.Length;i++)
         {

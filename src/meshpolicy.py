@@ -21,9 +21,9 @@ def active_image(image, threshold):
     return filtered
 
 
-def canvas_factor(image, affine, canvas, strength):
-    """Smooth area rule. Never densify and never scale using transparent padding."""
-    if not strength:
+def canvas_factor(image, affine, canvas, strength, size_contrast=1.):
+    """Use visible source area projected onto the canvas, excluding padding."""
+    if not strength and not size_contrast:
         return 1.
     width,height=canvas
     if min(width,height)<=0:
@@ -37,4 +37,7 @@ def canvas_factor(image, affine, canvas, strength):
     # Full density at 5% of the canvas. A continuous power curve avoids
     # visible jumps at size class boundaries. Limit reduction for tiny parts.
     low=max(.18,min(1.,(ratio/.05)**(1./3.)))
-    return 1.-strength*.01*(1.-low)
+    adapt=1.-strength*.01*(1.-low)
+    # Pivot at 1% coverage. Bound the log response for specks and backgrounds.
+    contrast=math.exp(.35*size_contrast*math.tanh(math.log(.01/ratio)/3.))
+    return adapt*contrast

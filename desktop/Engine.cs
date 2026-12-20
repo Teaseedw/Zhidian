@@ -13,6 +13,8 @@ internal sealed class Layer
     public int Points { get; set; }
     public int Keys { get; set; }
     public bool Safe { get; set; }
+    [JsonIgnore] public bool MarkedForUnlock { get; set; }
+    [JsonIgnore] public bool GlueConfirmed { get; set; }
     public bool Glued { get; set; }
     public bool CanUnlock { get; set; }
     public int PaintSize { get; set; } = -1;
@@ -59,7 +61,7 @@ internal record Request(string Action, string Source, string? Dest, string[] Ids
     string Session, string Category="auto", Profile? Profile=null,
     Dictionary<string,LayerSetting>? LayerSettings=null, string[]? Sources=null, string? Name=null,
     Dictionary<string,MeshData>? ManualMeshes=null, bool EditOriginal=false,
-    bool Remember=false, string[]? PreservedIds=null, string[]? UnlockedIds=null);
+    bool Remember=false, string[]? PreservedIds=null, string[]? UnlockedIds=null, string[]? ConfirmedGlueIds=null);
 internal sealed record LayerSetting(Profile Profile,string Category);
 internal sealed class LayerResult
 {

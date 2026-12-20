@@ -260,6 +260,13 @@ internal sealed class LayerTree : Control
     private void ToggleMark(Node node)
     {
         var (picked,safe)=Count(node);
+        if(node.Layer is {Safe:false,CanUnlock:true} locked)
+        {
+            locked.MarkedForUnlock=!locked.MarkedForUnlock;
+            Invalidate();
+            MarkChanged?.Invoke();
+            return;
+        }
         if (safe==0) { if(node.Layer!=null) Activated?.Invoke(); return; }
         if (node.Layer!=null) node.Layer.Picked=picked==0;
         else foreach (var item in node.Members) if (item.Safe) item.Picked=picked<safe;
@@ -341,18 +348,21 @@ internal sealed class LayerTree : Control
             if (start!=anchor) anchor=start;
             previewAnchor=false;
             int lo=Math.Min(a,b),hi=Math.Max(a,b);
-            if (!rows.Skip(lo).Take(hi-lo+1).Any(r=>r.Layer is {Safe:true})) return;
+            if (!rows.Skip(lo).Take(hi-lo+1).Any(r=>r.Layer is {Safe:true} or {CanUnlock:true})) return;
             for(int j=0;j<rows.Count;j++)
-                if(rows[j].Layer is {Safe:true} layer)
+                if(rows[j].Layer is Layer layer)
                 {
-                    if(j>=lo && j<=hi) layer.Picked=true;
-                    else if(!ctrl) layer.Picked=false;
+                    bool inside=j>=lo && j<=hi;
+                    if(ctrl && !inside)continue;
+                    if(layer.Safe)layer.Picked=inside;
+                    else if(layer.CanUnlock)layer.MarkedForUnlock=inside;
                 }
             HoverNode(null);
             Invalidate();
             MarkChanged?.Invoke();
             return;
         }
+        bool previousPreview=previewAnchor;
         bool extend=previewAnchor && ctrl && !checkbox && node!=start &&
             node.Layer is {Safe:true} && start?.Layer is {Safe:true};
         anchor=node;
@@ -367,7 +377,9 @@ internal sealed class LayerTree : Control
         }
         if (checkbox || ctrl)
         {
-            if(ctrl && node.Layer is {Safe:false}) return;
+            if(ctrl && node.Layer is {Safe:false,CanUnlock:false}) return;
+            if(ctrl && node.Layer is {CanUnlock:true,Safe:false} && start!=node && previousPreview
+                && start?.Layer is {CanUnlock:true,Safe:false} first)first.MarkedForUnlock=true;
             ToggleMark(node);
         }
         else if (node.Layer==null) ToggleFolder(node);
@@ -383,7 +395,7 @@ internal sealed class LayerTree : Control
         {
             int step=e.KeyCode==Keys.Up?-1:1;
             for(int j=rows.IndexOf(focus)+step;j>=0&&j<rows.Count;j+=step)
-                if(rows[j].Layer is {Safe:true}) { SelectRow(rows[j],false,e.Modifiers);break; }
+                if(rows[j].Layer is {Safe:true} or {CanUnlock:true}) { SelectRow(rows[j],false,e.Modifiers);break; }
             e.Handled=true;
             return;
         }
@@ -429,7 +441,7 @@ internal sealed class LayerTree : Control
             bool active=node==selected || (node.Layer==null && !Open.Contains(node.Key) &&
                 Current is Layer current && node.Members.Contains(current));
             var fill=active ? Active : node==hover ? Hover : node.Layer==null ? FolderFill :
-                node.Layer.Safe && node.Layer.Picked ? Ui.Hex("F0F8F6") : BackColor;
+                node.Layer.MarkedForUnlock ? PendingFill : node.Layer.Safe && node.Layer.Picked ? Ui.Hex("F0F8F6") : BackColor;
             using var bg=new SolidBrush(fill);
             g.FillRectangle(bg,rect);
             if (active)
@@ -446,7 +458,8 @@ internal sealed class LayerTree : Control
             }
             int mid=rect.Top+rect.Height/2;
             var (picked,safe)=Count(node);
-            Check(g,mid,picked,safe);
+            if(node.Layer is {MarkedForUnlock:true})Check(g,mid,1,1);
+            else Check(g,mid,picked,safe);
             if (node.Layer==null) DrawFolder(g,rect,node,x,mid,picked,safe);
             else DrawLeaf(g,rect,node,x,node.Layer,active);
             g.DrawLine(separator,node.Layer==null ? 0 : x,rect.Bottom-1,width,rect.Bottom-1);
@@ -534,7 +547,7 @@ internal sealed class LayerTree : Control
             if (ResultLabel(it) is string result && result.Length>0)
                 Detail(result,result=="已跳过" ? Amber : result=="已预览" ? Ui.Accent : Teal);
         }
-        else Detail(it.Glued?"跳过":it.CanUnlock?"双击解锁":"不可重布",Dim);
+        else Detail(it.MarkedForUnlock?"待解锁":it.CanUnlock?"双击解锁":"不可重布",Dim);
         if (!it.Visible && x+WidthOf("隐藏")<=end) Detail("隐藏",Dim);
         if (it.Clips.Length>0 && x+WidthOf("剪贴")<=end) Detail("剪贴",Dim);
     }

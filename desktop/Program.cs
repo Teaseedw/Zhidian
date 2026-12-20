@@ -69,7 +69,7 @@ internal sealed partial class Studio : Form
     private static readonly string[] Types = ["auto","face","hair","body","skin","jewel","stroke"];
     private readonly ComboBox rows = Choice("三排","两排");
     private readonly NumericUpDown density=Profile.ByKey("density").Numeric(1), detail=Profile.ByKey("detail").Numeric(1);
-    private readonly NumericUpDown limit = new() { Maximum=10000000, Increment=1000, Value=0, ThousandsSeparator=true };
+    private readonly NumericUpDown limit = Profile.ByKey("limit").Numeric(0);
     private readonly Label state = TextLabel("拖入 CMO3 工程",9.5f,false,Ui.Dim);
     private readonly ProgressBar bar = new() { Maximum=1000, Visible=false };
     private readonly ActionButton preview = new("预览当前层");
@@ -157,12 +157,12 @@ internal sealed partial class Studio : Form
         layers.SelectedIndexChanged += (_,_) => { if(!refreshing) Highlight(); };
         layers.MarkChanged += SelectionChanged;
         selectFiltered.Click += (_,_) => { foreach(Layer item in layers.Items) item.Picked=item.Safe; SelectionChanged(); };
-        clear.Click += (_,_) => { foreach(var item in all) item.Picked=false; SelectionChanged(); };
-        defaults.Click += (_,_) => { foreach(var item in all) item.Picked=Pending(item); SelectionChanged(); };
+        clear.Click += (_,_) => { foreach(var item in all) item.MarkedForUnlock=item.Picked=false; SelectionChanged(); };
+        defaults.Click += (_,_) => { foreach(var item in all) {item.MarkedForUnlock=false;item.Picked=Pending(item);} SelectionChanged(); };
         ConnectDesktop();
         ConnectBatch();
         ConnectWorkbench();
-        reset.Click += (_,_) => LoadPreset("chazi.json");
+        reset.Click += (_,_) => RestoreDefaults();
         category.SelectedIndexChanged += (_,_) => ChangedSettings();
         rows.SelectedIndexChanged += (_,_) => ChangedSettings();
         density.ValueChanged += (_,_) => ChangedSettings();
@@ -278,6 +278,8 @@ internal sealed partial class Studio : Form
     {
         if(!smoke)
         {
+            RestoreDefaults();
+            FirstLaunch();
             if(args.Length>0) await LoadProject(args[0]);
             return;
         }
@@ -511,7 +513,8 @@ internal sealed partial class Studio : Form
         search.Enabled=expand.Enabled=collapse.Enabled=filter.Enabled=layers.Enabled=active;
         selectFiltered.Enabled=active && layers.Items.Cast<Layer>().Any(x=>x.Safe && !x.Picked);
         defaults.Enabled=active && all.Any(Pending);
-        clear.Enabled=active && count!=0;
+        int marked=all.Count(it=>it.MarkedForUnlock);
+        clear.Enabled=active && (count!=0 || marked>0);
         prepare.Visible=preview.Visible=idle;
         bar.Visible=stop.Visible=!idle;
         report.Visible=idle && ClientSize.Width>=this.D(1040) && !string.IsNullOrWhiteSpace(reportPath);
@@ -520,7 +523,7 @@ internal sealed partial class Studio : Form
         if (source!="")
         {
             int omit=all.Count(x=>x.Picked&&Small(x));
-            selection.Text+=omit>0?$"  ·  跳过 {omit} 层":$"   ·   {all.Where(x=>x.Picked && x.Safe).Sum(CurrentCount):N0} 点";
+            selection.Text+=marked>0?$"  ·  待解锁 {marked} 层":omit>0?$"  ·  跳过 {omit} 层":$"   ·   {all.Where(x=>x.Picked && x.Safe).Sum(CurrentCount):N0} 点";
         }
         UpdateWorkbench();
         UpdateDesktop();
@@ -648,6 +651,7 @@ internal sealed partial class Studio : Form
         }
         return new(action,source,dest,ids,session!.FullName,Types[category.SelectedIndex],profile.Clone(),
             LayerSettings:settings.Count==0?null:settings,ManualMeshes:meshes.Count==0?null:meshes,
+            ConfirmedGlueIds:ids.Where(id=>byId[id].GlueConfirmed && byId[id].Unlocked).ToArray(),
             UnlockedIds:ids.Where(id=>byId[id].Unlocked).ToArray(),Remember:action=="save",PreservedIds:keep.Count==0?null:keep.ToArray());
     }
     private static (long Length,DateTime Modified) Stamp(string path)

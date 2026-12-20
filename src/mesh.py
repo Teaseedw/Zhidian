@@ -34,7 +34,7 @@ def layer_options(job, lookup):
             profile=profiles.normalize(options['profile'])
             # The limit applies once to the entire model, including unchanged
             # meshes. A saved layer preset cannot raise or lower this limit.
-            for field in ('limit','minLayerSize','alphaThreshold','canvasAdapt'):
+            for field in ('limit','minLayerSize','alphaThreshold','canvasAdapt','sizeContrast'):
                 profile['params'][field]=common['profile']['params'][field]
             per_layer[key]=dict(profile=profile,category=category(options))
         except ValueError as exc:
@@ -126,8 +126,11 @@ def run(job,folder):
     unlocked=job.get('unlockedIds',[])
     if not isinstance(unlocked,list) or any(not isinstance(k,str) or k not in ids for k in unlocked):
         raise ValueError('只可解除本次选中图层的保护')
+    confirmed=job.get('confirmedGlueIds',[])
+    if not isinstance(confirmed,list) or any(not isinstance(k,str) or k not in unlocked for k in confirmed):
+        raise ValueError('胶水确认仅适用于本次已选且解除保护的图层')
     if unlocked:
-        p.unlock(unlocked)
+        p.unlock(unlocked,confirmed)
     if not batch and len(ids)!=1:
         raise ValueError('编辑或预览时请选择一个图层')
     edits=job.get('manualMeshes',{})
@@ -148,12 +151,17 @@ def run(job,folder):
     plan=None
     changes={}; stats=[]; new=old
     limit=job['profile']['params']['limit']
+    if limit==-1:limit=len(lookup)*100
     from meshpolicy import active_image,canvas_factor
     from overview import canvas_size
     params=job['profile']['params']
     threshold=params['minLayerSize']
     strength=params['canvasAdapt']
-    canvas=canvas_size(p) if strength else None
+    canvas=canvas_size(p) if strength or params['sizeContrast'] else None
+    import linked_mesh
+    # Process the outline first even when the Parts palette lists the skin above it.
+    ids.sort(key=lambda key: linked_mesh.is_skin(lookup[key]['path']))
+    p.linked_meshes=changes
     applied={}
     for i,k in enumerate(ids):
         item=lookup[k]
@@ -183,7 +191,8 @@ def run(job,folder):
                 # For batch carry-over, the native writer already checks
                 # intersections at final precision before publishing anything.
                 m,s=manual.validate(edits[k],im,affine,
-                                    check_crossings=scope!='preserved' or action!='save')
+                                    check_crossings=scope!='preserved' or action!='save',
+                                    glued_source=p.original(k) if item.get('glued') else None)
                 if scope=='preserved':s.update(category='preserved',type='保留已布')
             elif scope=='original':
                 m,s=manual.original(p.original(k))
@@ -192,9 +201,9 @@ def run(job,folder):
                 # Both copies use the same reference scale even when one
                 # source transform has a different magnification.
                 anchor=plan.get(k,{}).get('leader',k)
-                scale=canvas_factor(im,p._records[anchor]['affine'],canvas,strength)
+                scale=canvas_factor(im,p._records[anchor]['affine'],canvas,strength,params['sizeContrast'])
                 args=dict(settings.get(k,common),densityScale=scale,alphaThreshold=cutoff)
-                m,s=symmetry.generate(p,lookup,plan,k,im,args)
+                m,s=linked_mesh.generate(p,lookup,plan,k,im,args,canvas)
             s.update(alphaThreshold=cutoff,densityScale=round(scale,5))
             if (item.get('canUnlock') or p._records[k].get('cutout')) and action!='edit':
                 p.check_transfer(k,*m[:2])
@@ -209,7 +218,7 @@ def run(job,folder):
         new+=s['points']-item['points']
         if not batch:
             note=f"  ·  超出上限 {new-limit:,} 点" if limit and new>limit else ''
-            if scale<.99995:note+=f'  ·  画布系数 {scale:.0%}'
+            if abs(scale-1)>.00005:note+=f'  ·  画布系数 {scale:.0%}'
             if cutoff:note+=f'  ·  Alpha > {cutoff}'
             mode=s['type'] if scope in ('manual','original','preserved') else SCOPE_NAMES[scope]+'  ·  '+s['type']
             result=dict(message=f"{mode}  ·  {item['points']} → {s['points']} 点  ·  {s['faces']} 面  ·  细长面 {s['thin']} 个"+note,
@@ -225,7 +234,7 @@ def run(job,folder):
     if not changes:
         reasons='\n'.join(dict.fromkeys(str(r['error']) for r in stats))
         raise ValueError(f'所选 {len(stats)} 层均已跳过，未写入文件。\n'+reasons[:550])
-    if limit and new>limit:
+    if limit and new>limit and new>old:
         raise ValueError(f"预计整模 {new:,} 点，超出上限 {limit:,} 点的限制，共超出 {new-limit:,} 点。未写入文件，请调低身体或衣物密度后再试。")
     if action=='prepare':
         msg=f"已布 {len(changes)} 层，跳过 {len(ids)-len(changes)} 层，结果尚未另存。"

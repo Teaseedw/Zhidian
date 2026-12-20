@@ -60,8 +60,14 @@ class TransferTests(unittest.TestCase):
     def run_job(self,**opts):
         job=dict(action='prepare',source='example.cmo3',ids=['rig','glue'],unlockedIds=['rig','glue'])
         job.update(opts)
-        with patch('document.open_document',return_value=(self.p,Path('example.cmo3'),self.folder,{})),patch('mesh.progress'):
+        with patch('document.open_document',return_value=(self.p,Path('example.cmo3'),self.folder,{})),patch('mesh.progress'),patch('overview.canvas_size',return_value=(500,500)):
             return mesh.run(job,self.folder)
+
+    def test_explicit_glue_confirmation(self):
+        self.p.unlock(['glue'])
+        self.assertFalse(self.p.items[1]['safe'])
+        self.p.unlock(['glue'],['glue'])
+        self.assertTrue(self.p.items[1]['safe'])
 
     def test_automatic_threshold_inclusive_and_padding(self):
         self.assertEqual(paint_size(self.im),30)

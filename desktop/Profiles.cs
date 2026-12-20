@@ -24,6 +24,18 @@ internal sealed class DensityBox : NumericUpDown
     protected override void OnLostFocus(EventArgs e){wheel=0;base.OnLostFocus(e);}
 }
 
+internal sealed class LimitBox : NumericUpDown
+{
+    public override void UpButton()
+    {
+        if(Value<0)Value=0; else base.UpButton();
+    }
+    public override void DownButton()
+    {
+        if(Value>0 && Value<=Increment)Value=0; else base.DownButton();
+    }
+}
+
 internal sealed record Setting(string Key,string Label,string Type,decimal Min,decimal Max,decimal Default,
                                decimal Step,string Unit,string Description,bool Overridable,string[] AppliesTo)
 {
@@ -58,7 +70,7 @@ internal sealed record Setting(string Key,string Label,string Type,decimal Min,d
     }
     public NumericUpDown Numeric(decimal value)
     {
-        NumericUpDown box=Key is "density" or "detail" ? new DensityBox() : new NumericUpDown();
+        NumericUpDown box=Key is "density" or "detail" ? new DensityBox() : Key=="limit" ? new LimitBox() : new NumericUpDown();
         box.DecimalPlaces=Type=="integer" ? 0 : 2;
         box.TextAlign=HorizontalAlignment.Right;
         box.AccessibleName=Label;
@@ -92,7 +104,7 @@ internal sealed class Profile
         Definitions=JsonSerializer.Deserialize<Setting[]>(File.ReadAllText(path),Format) ?? [];
         if(Definitions.Any(x=>x.Step<=0||x.Min>x.Default||x.Max<x.Default||x.AppliesTo==null) ||
            Definitions.Select(x=>x.Key).Distinct().Count()!=Definitions.Length ||
-           !new[]{"rows","density","detail","limit","minLayerSize","alphaThreshold","canvasAdapt","fillBlank","fillSpacing","symmetryMode"}.All(key=>Definitions.Any(d=>d.Key==key)))
+           !new[]{"rows","density","detail","limit","minLayerSize","alphaThreshold","canvasAdapt","fillBlank","fillSpacing","symmetryMode","sizeContrast"}.All(key=>Definitions.Any(d=>d.Key==key)))
             throw new InvalidDataException("参数定义不完整。请检查 profiles 文件夹。");
     }
     public static Setting ByKey(string key) => Definitions.First(x=>x.Key==key);
@@ -227,10 +239,15 @@ internal sealed class ProfileEditor : Form
     private static Label Caption(string s,bool bold=true) => new Label {
         Text=s, ForeColor=bold?Ui.Ink:Ui.Dim, TextAlign=ContentAlignment.MiddleLeft,
         AutoEllipsis=true,UseMnemonic=false,Font=Ui.Font(9,bold) };
-    public ProfileEditor(Profile src,string active)
+    public ProfileEditor(Profile src,string active,bool defaults=false)
     {
         Edited=src.Clone();
-        Text="高级参数与分类配置";
+        Text=defaults?"更改默认设置":"高级参数与分类配置";
+        if(defaults)
+        {
+            apply.Text="保存默认";
+            bottom.Text="保存后立即应用，重启后仍有效。整模上限 -1 自动，0 不限。";
+        }
         Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         AutoScaleMode=AutoScaleMode.None; DoubleBuffered=true;
         StartPosition=FormStartPosition.CenterParent; ShowInTaskbar=false;

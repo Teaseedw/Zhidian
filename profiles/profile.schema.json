@@ -192,7 +192,7 @@
           "maximum": 5,
           "x-unit": "倍",
           "x-step": 0.05,
-          "default": 1,
+          "default": 0.5,
           "x-appliesTo": [
             "normal",
             "hair",
@@ -212,7 +212,7 @@
           "maximum": 5,
           "x-unit": "倍",
           "x-step": 0.05,
-          "default": 1,
+          "default": 0.5,
           "x-appliesTo": [
             "normal",
             "hair",
@@ -231,7 +231,7 @@
           "maximum": 5,
           "x-unit": "倍",
           "x-step": 0.1,
-          "default": 1,
+          "default": 2.0,
           "x-appliesTo": [
             "normal",
             "hair",
@@ -329,13 +329,13 @@
         },
         "limit": {
           "title": "整模点数上限",
-          "description": "整份工程最多允许多少点，包含未选图层。0 不限。",
+          "description": "自动按网格图层数 × 100 计算，含未选层。-1 自动，0 不限，正数为固定上限。",
           "type": "integer",
-          "minimum": 0,
+          "minimum": -1,
           "maximum": 10000000,
           "x-unit": "点",
-          "x-step": 1000,
-          "default": 0,
+          "x-step": 100,
+          "default": -1,
           "x-appliesTo": [
             "normal",
             "hair",
@@ -376,6 +376,26 @@
           "x-unit": "",
           "x-step": 1,
           "default": 0,
+          "x-appliesTo": [
+            "normal",
+            "hair",
+            "jewel",
+            "face",
+            "body",
+            "skin",
+            "stroke"
+          ],
+          "x-overridable": false
+        },
+        "sizeContrast": {
+          "title": "大小区分度",
+          "description": "按图层在画布上的实际面积调整。0 不区分，1 为默认。越大，大块越疏，小块越密。",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 3,
+          "x-unit": "倍",
+          "x-step": 0.1,
+          "default": 1.0,
           "x-appliesTo": [
             "normal",
             "hair",
