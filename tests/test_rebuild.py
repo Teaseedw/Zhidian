@@ -96,11 +96,31 @@ class TransferTests(unittest.TestCase):
         # One point in each face, a point on their seam, and a sibling.
         generated=(np.array([(14.,6.),(6.,14.),(7.,7.),(30.,22.)]),)
         m,_=weave.refine_cutout(mask,(q,t),generated,None)
-        self.assertEqual(len(m[0]),6)
+        # The old diagonal is no longer a constraint. An interior candidate
+        # on it is valid, while the sibling must still be excluded.
+        self.assertEqual(set(map(tuple,m[0])),set(map(tuple,q)) | {(14.,6.),(6.,14.),(7.,7.)})
+        sparse=(np.array([(10.,10.)]),)
+        reworked,_=weave.refine_cutout(mask,m[:2],sparse,None)
+        direct,_=weave.refine_cutout(mask,(q,t),sparse,None)
+        self.assertEqual(len(reworked[0]),5)
+        for i in (0,1):np.testing.assert_array_equal(reworked[i],direct[i])
         alpha=np.full((40,40),255,np.uint8)
         old,_=raster(q,t,alpha)
         new,_=raster(m[0],m[1],alpha)
         np.testing.assert_array_equal(old>0,new>0)
+
+    def test_cutout_preserves_hole_and_glue_pin(self):
+        import weave
+        q=np.array([(0,0),(80,0),(80,80),(0,80),(25,25),(55,25),(55,55),(25,55)],float)
+        t=np.array([(0,1,4),(1,5,4),(1,2,5),(2,6,5),(2,3,6),(3,7,6),(3,0,7),(0,4,7)])
+        mask=Image.new("RGBA",(80,80),"white")
+        mask.paste((0,0,0,0),(25,25,55,55))
+        m,_=weave.refine_cutout(mask,(q,t),(np.array([(40.,40.),(40.,12.),(40.,68.)]),),None)
+        pin=list(map(tuple,m[0])).index((40.,12.))
+        out,_=weave.refine_cutout(mask,m[:2],(np.array([(40.,40.),(12.,40.)]),),None,[pin])
+        self.assertEqual(set(map(tuple,out[0])),set(map(tuple,q)) | {(40.,12.),(12.,40.)})
+        cover,_=weave.raster(*out[:2],np.ones((80,80),np.uint8))
+        np.testing.assert_array_equal(cover>0,np.asarray(mask.getchannel('A'))>0)
 
     def test_unselected_unlock_rejected(self):
         with self.assertRaisesRegex(ValueError,'本次选中'):

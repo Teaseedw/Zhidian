@@ -40,7 +40,7 @@ class Reference:
             self.items.append(dict(width=100,height=100,id=idx,path='前发/头发',
                                    name='Private',safe=False,default=False))
             q,t = grid(n)
-            self._records[idx] = dict(xy=q,faces=t,filename=idx)
+            self._records[idx] = dict(xy=q,faces=t,filename=idx,affine=np.eye(3,2))
             self._files[idx] = idx,1
 
     def original(self,idx):
@@ -62,7 +62,7 @@ class Tests(unittest.TestCase):
                 path.write_bytes(b'preserve me')
             job = dict(profile=base,sources=[str(a),str(a),str(b)],name='离线预设')
             log = []
-            with patch.object(learning,'Project',Reference), patch.object(
+            with patch.object(learning,'Project',Reference), patch('overview.canvas_size', return_value=(1200,1600)), patch.object(
                     learning.weave, 'build', return_value=(grid(10),{'category':'hair'})):
                 result = learning.learn(job,folder,lambda d,t,m:log.append(d))
             self.assertEqual(log,sorted(log))

@@ -2,15 +2,21 @@
 
 [English](README.md) · **简体中文**
 
-**[下载织点 v0.2.5 测试版 · Windows x64（ZIP）](https://github.com/Teaseedw/Zhidian/releases/download/v0.2.5/Zhidian-v0.2.5-Windows-x64.zip)** · [更新说明](https://github.com/Teaseedw/Zhidian/releases/tag/v0.2.5)
+**[下载织点 v0.3.2 测试版 · Windows x64（ZIP）](https://github.com/Teaseedw/Zhidian/releases/download/v0.3.2/Zhidian-v0.3.2-Windows-x64.zip)** · [更新说明](https://github.com/Teaseedw/Zhidian/releases/tag/v0.3.2)
 
 <img align="right" src="docs/leg-warmer.png" width="330" alt="腿套布点实测，外排沿轮廓，内部网格顺着紫色缝线转弯">
 
 织点可以给 Live2D Cubism 的 `.cmo3` 工程自动布点。除了沿着线稿护边，它还会顺着高光、阴影和色块交界布点。你可以逐层预览，手动调整网格，分几批布完再一起保存。
 
-**v0.2.5 测试版** · Windows x64 · 中文界面 · 本地运行
+**v0.3.2 测试版** · Windows x64 · 中文界面 · 本地运行
 
 看右边这只腿套，外排的点顺着腿套开口和褶边走。再看里面那条紫色缝线，网格也跟着它一起转弯。
+
+## v0.3.2 更新速览
+
+正常退出时自动记住统一参数、图层类型和分类覆盖。点击「重置」恢复个人默认设置。
+
+两排护边在弯道处交错得更均匀，同组脸线与脸皮的轮廓衔接更平滑，细发丝和睫毛末端增加了支撑点。[查看自 v0.2.4 以来的更新](https://github.com/Teaseedw/Zhidian/releases/tag/v0.3.2)。
 
 ## 第一次使用
 

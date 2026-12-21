@@ -2,15 +2,21 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-**[Download Zhidian v0.2.5 for Windows x64 (ZIP)](https://github.com/Teaseedw/Zhidian/releases/download/v0.2.5/Zhidian-v0.2.5-Windows-x64.zip)** · [Release notes](https://github.com/Teaseedw/Zhidian/releases/tag/v0.2.5)
+**[Download Zhidian v0.3.2 for Windows x64 (ZIP)](https://github.com/Teaseedw/Zhidian/releases/download/v0.3.2/Zhidian-v0.3.2-Windows-x64.zip)** · [Release notes](https://github.com/Teaseedw/Zhidian/releases/tag/v0.3.2)
 
 <img align="right" src="docs/leg-warmer.png" width="330" alt="Leg warmer mesh with staggered outline rows and edges along the purple seam">
 
 Zhidian generates triangular meshes for artwork in existing Live2D Cubism `.cmo3` projects. It follows outlines, highlights, shadows and color boundaries. You can review one layer at a time, move individual vertices and save several batches together.
 
-**v0.2.5 beta** · Windows x64 · Chinese interface · Local processing
+**v0.3.2 beta** · Windows x64 · Chinese interface · Local processing
 
 In the leg warmer preview, the outside rows follow the hem. Inside the mesh, a chain of edges follows the purple seam through each bend.
+
+## What’s new in v0.3.2
+
+Zhidian remembers your global settings, layer type and category overrides when you exit normally. Use **重置** to restore your saved defaults.
+
+Two-row meshes now stagger more evenly around bends. Face outlines and matching face layers share a smoother contour, and fine tips get extra support. [See the changes since v0.2.4](https://github.com/Teaseedw/Zhidian/releases/tag/v0.3.2).
 
 ## Try it on a project
 

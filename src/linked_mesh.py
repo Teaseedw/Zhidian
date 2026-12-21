@@ -106,6 +106,90 @@ def _triangulate(points,edges,alpha,rec,*,cut=False,rescue=False):
                        trim_empty=True,uv_map=symmetry._uv(rec))
 
 
+def _two_loops(faces):
+    """Find the two complete banks of a closed outline."""
+    edges,n=weave.edgelist(faces)
+    neighbors={}
+    for a,b in edges[n==1]:
+        neighbors.setdefault(a,[]).append(b)
+        neighbors.setdefault(b,[]).append(a)
+    if any(len(row)!=2 for row in neighbors.values()):return
+    loops=[]
+    while neighbors:
+        start=next(iter(neighbors))
+        chain=[start]
+        prev,u=start,neighbors[start][0]
+        while u!=start:
+            chain.append(u)
+            v,w=neighbors.pop(u)
+            prev,u=u,w if v==prev else v
+        del neighbors[start]
+        loops.append(np.asarray(chain))
+        if len(loops)>2:return
+    if len(loops)==2:return loops
+
+
+def _face_band(q,t,alpha,rec,fill):
+    # A face line has paint on both sides of its centre. The skin often
+    # stops at that centre. Keep entire rows, never alternate exposed teeth.
+    def banks(tri):
+        loops=_two_loops(tri)
+        if loops is None:return
+        def area(ids):
+            x,y=q[ids].T
+            return abs(x@np.roll(y,1)-y@np.roll(x,1))
+        inner,outer=sorted(loops,key=area)
+        if len(inner)<8 or area(inner)<.40*area(outer):return
+        return inner,outer
+    rings=banks(t)
+    if rings is None:return
+    inner,outer=rings
+    band=t
+    _,paint=weave.raster(q,t,alpha)
+    if not paint.all():
+        # Work from connectivity too, so saved and reopened lines work
+        # without the generator's transient row labels.
+        band=t[np.isin(t,inner).any(axis=1)]
+        kept=banks(band)
+        if kept is None or set(kept[0])!=set(inner):return
+        outer=kept[1]
+        if not weave.raster(q,band,alpha)[1].all():return
+    ids,inv=np.unique(band.ravel(),return_inverse=True)
+    fixed,degree=weave.edgelist(inv.reshape(-1,3))
+    ring=q[inner]
+    pivot=(ring.max(0)+ring.min(0))/2
+    start=np.argmin(np.linalg.norm(ring-[pivot[0],ring[:,1].min()],axis=1))
+    ring=np.roll(ring,-start,axis=0)
+    ring=np.vstack([ring,ring[0]])
+    arc=np.r_[0.,np.cumsum(np.linalg.norm(np.diff(ring,axis=0),axis=1))]
+    supports=[]
+    if fill:
+        # Sparse graduated supports prevent hundreds of long slivers from
+        # converging onto one chin or cheek point. Leave the centre sparse.
+        count=len(inner)
+        radius=1.
+        while count>21 and radius>.52:
+            radius*=1.-min(.50,12./count)
+            count=max(8,2*int(round(count/6.6)))
+            u=np.arange(count)*arc[-1]/count
+            row=np.column_stack([np.interp(u,arc,coord) for coord in ring.T])
+            supports.extend(pivot+(row-pivot)*radius)
+        mult=.23 if count>11 else .16
+        supports.extend(pivot+np.array([[0,0],[0,1],[0,-1],[1,0],[-1,0]])*np.ptp(ring,axis=0)*mult)
+    pts=np.vstack([q[ids],np.asarray(supports).reshape(-1,2)])
+    if len(np.unique(pts,axis=0))!=len(pts):return
+    try:
+        out,stats=_triangulate(pts,fixed,alpha,rec,cut=True)
+    except ValueError:return
+    if len(out[0])!=len(pts):return
+    edges,degree=weave.edgelist(out[1])
+    boundary=edges[degree==1]
+    expected=np.searchsorted(ids,outer)
+    if set(map(tuple,boundary))!=set(map(tuple,np.sort(np.c_[expected,np.roll(expected,-1)],axis=1))):return
+    stats.update(sharedPoints=len(ids),sharedBand=True)
+    return out,stats
+
+
 def _skin(project,lookup,plan,k,im,opts,canvas):
     alpha=np.asarray(im.getchannel('A'))
     match=_locate(project,lookup,k,alpha)
@@ -119,14 +203,22 @@ def _skin(project,lookup,plan,k,im,opts,canvas):
     if mesh is None:
         cfg=opts['profile']['params']
         image=meshpolicy.active_image(image,opts.get('alphaThreshold',0))
-        scale=meshpolicy.canvas_factor(image,line['affine'],canvas,cfg['canvasAdapt'],cfg['sizeContrast'])
-        mesh,_=symmetry.generate(project,lookup,plan,ref,image,dict(opts,category='auto',densityScale=scale))
+        layout=meshpolicy.layer_options(image,line['affine'],canvas,cfg['canvasAdapt'],cfg['sizeContrast'])
+        mesh,_=symmetry.generate(project,lookup,plan,ref,image,dict(opts,category='auto',**layout))
     q,t=mesh[:2]
     q=_map(q,line['affine'],rec['affine'])
     x,y,u,v=im.getchannel('A').getbbox()
     span=min(u-x,v-y)
     if np.any(np.ptp(q,axis=0)<np.array([u-x,v-y])*.85):return
-    # A sparse central cross leaves the paired contour untouched.
+    shared=_face_band(q,np.asarray(t),alpha,rec,opts['profile']['params']['fillBlank'])
+    if shared is not None:
+        out,stats=shared
+        stats.update(category='skin',type='脸皮 · 沿用脸线',outlineId=ref)
+        return out,stats
+    # Do not revive a serrated closed band by removing individual faces.
+    if _two_loops(t) is not None:
+        return
+    # Open contours can only supply partial rows.
     support=[]
     if opts['profile']['params']['fillBlank']:
         tree=cKDTree(q)
@@ -212,7 +304,7 @@ def _glue(project,k,im,base,stats):
     # and new candidates together. Do not replace a UID by a nearby vertex.
     rim,count=weave.edgelist(t)
     boundary=rim[count==1]
-    full=len(pins)==len(old) or rec.get('cutout')
+    full=len(pins)==len(old)
     fixed=old if full else keep
     tree=cKDTree(fixed)
     spacing=np.median(tree.query(fixed,k=2)[0][:,1]) if len(fixed)>1 else 2.
@@ -249,5 +341,9 @@ def generate(project,lookup,plan,k,im,opts,canvas):
         paired=_skin(project,lookup,plan,k,im,opts,canvas)
         if paired is not None and not rec.get('gluePins'):return paired
     mesh,stats=symmetry.generate(project,lookup,plan,k,im,opts)
-    if rec.get('gluePins'):return _glue(project,k,im,mesh,stats)
+    if rec.get('gluePins'):
+        if not rec.get('cutout'):return _glue(project,k,im,mesh,stats)
+        # Clipped layers already constrained the rim and pins in one pass.
+        stats.update(gluePoints=len(rec['gluePins']))
+        stats['type']+=' · 保留胶水连接点'
     return mesh,stats

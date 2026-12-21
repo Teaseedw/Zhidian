@@ -171,14 +171,24 @@ def fit_paint(loop, rgba, pad, ink, peak, contact_offset=1.):
     return np.where(accepted[:,None],trial,loop)
 
 
-def chord_stations(curve,arc,positions,field,tolerance=.70,*,pitch=8.,alpha=None,aligned=False):
+def chord_stations(curve,arc,positions,field,tolerance=.70,*,pitch=8.,alpha=None,
+                   aligned=False,balance_hair=False):
     """Bisect along the painted arc only where a straight chord cuts a concavity."""
     # The field measures distance from pixel centres. Requiring 1.0+
     # splits straight one-pixel lines repeatedly around antialiasing.
     # A zero cell has interpolated distance <= .75 even at its corner.
     target=.76
     positions=np.sort(positions)
-    floor=min(.33*pitch,4.5 if tolerance<=.7 else 9.)
+    # Dense reference samples can wiggle where the detected ink changes
+    # width. On sparse hair rails a fixed subpixel error would put several
+    # extra vertices on that one bend. Never relax the alpha test below.
+    balance=(balance_hair and aligned and field is not None and alpha is not None
+             and pitch>20.)
+    min_step=4.5 if tolerance<=.7 else 9.
+    if balance:
+        tolerance=max(tolerance,min(1.65,.035*pitch))
+        min_step=max(min_step,min(9.,.22*pitch))
+    floor=min(.33*pitch,min_step)
     # Do not measure spacing in curvature-weighted units. The positions
     # and arc passed here are both in source pixels.
     def at(stations):
@@ -260,7 +270,7 @@ def chord_stations(curve,arc,positions,field,tolerance=.70,*,pitch=8.,alpha=None
         if keep.sum()<4:break
         positions=positions[keep]
         points=points[keep]
-    if aligned:return points
+    if aligned and not balance:return points
     # Relax the arc intervals on either side of an extra corner station.
     # A sharp corner stays pinned if either new chord misses the band.
     for _ in range(4):
@@ -268,6 +278,11 @@ def chord_stations(curve,arc,positions,field,tolerance=.70,*,pitch=8.,alpha=None
         before=np.roll(ds,1)
         diff=ds-before
         move=np.clip(diff*.28,-.18*before,.18*ds)
+        if balance:
+            # Leave staggered midpoint anchors alone except immediately
+            # beside a short interval. Keep the loop seam continuous.
+            crowded=np.minimum(ds,before)<np.minimum(.56*pitch,.72*np.maximum(ds,before))
+            move[~crowded]=0.
         if np.max(np.abs(move))<.13:break
         proposed=(positions+move)%arc[-1]
         trial=at(proposed)

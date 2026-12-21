@@ -86,7 +86,7 @@ internal sealed partial class Studio
         Link(edit,"解除图层保护…",unlock,"",Keys.Control|Keys.U);
         Link(edit,"布点勾选层",prepare);
         Link(edit,"勾选筛选结果",selectFiltered);
-        Link(edit,"仅勾选待自动布点层",defaults);Link(edit,"清空勾选",clear);
+        Link(edit,"仅勾选待自动布点层",defaults);Link(edit,"取消全部选中图层",clear);
         Sep(edit);
         Link(edit,"预览当前层",preview,"",Keys.F5);
         Link(edit,"手动编辑网格…",editMesh,"",Keys.Control|Keys.M);
@@ -119,7 +119,7 @@ internal sealed partial class Studio
         Add(help,"组件及参考",()=>ReadGuide("组件及参考.txt"));
         Sep(help);Add(help,"关于织点",AboutStudio);
     }
-    private const string Legend="源工程\r\n可编辑图层中，待布代表仍使用默认四点、未手动编辑且本次未保存的可编辑图层。「一键布点剩余」处理全部待布层，保留已做网格，不受勾选和筛选限制。这是按几何形状判断，无法推断作者意图。按 Ctrl 逐层点选或 Shift 连选保护层，再点「解除保护」。胶水层需要额外确认。\r\n\r\n参数来源\r\n统一表示跟随下方的统一参数，包含各分类覆盖。单独表示使用此层自己的参数。手动网格优先，需先取消手动才能重新按参数布点。整模上限始终共用。\r\n\r\n本次操作\r\n已预览只显示试布结果。布点勾选层和一键布点剩余都暂不写文件。可分批布点、检查，最后点「保存工程」一起保存。已保存记录本次打开工程后保存过的图层。已跳过表示最近导出未能处理该层。当前窗口仍显示原工程，打开导出文件可查看已写入的网格。\r\n\r\n勾选范围\r\n文件夹方框操作当前筛选命中的可编辑层。收起文件夹、搜索或切换筛选均保留原勾选。";
+    private const string Legend="源工程\r\n可编辑图层中，待布代表仍使用默认四点、未手动编辑且本次未保存的可编辑图层。「一键布点剩余」处理全部待布层，保留已做网格，不受勾选和筛选限制。这是按几何形状判断，无法推断作者意图。按 Ctrl 逐层点选或 Shift 连选保护层，再点「解除保护」。胶水层需要额外确认。\r\n\r\n参数来源\r\n统一表示跟随下方的统一参数，包含各分类覆盖。单独表示使用此层自己的参数。手动网格优先，需先取消手动才能重新按参数布点。整模上限始终共用。\r\n\r\n本次操作\r\n已预览只显示试布结果。布点勾选层和一键布点剩余都暂不写文件。可分批布点、检查，最后点「保存工程」一起保存。已保存记录本次打开工程后保存过的图层。已跳过表示最近导出未能处理该层。当前窗口仍显示原工程，打开导出文件可查看已写入的网格。\r\n\r\n勾选范围\r\n单击图层或文件夹替换全工程选择。Ctrl 增减，Shift 连选，Ctrl+Shift 追加。范围内的文件夹包含筛选命中的折叠子层。箭头展开或收起，方框独立勾选，文件夹方框只勾选可编辑层。";
     private void ReadGuide(string name)
     {
         try{ShowInfo("织点  ·  "+Path.GetFileNameWithoutExtension(name),

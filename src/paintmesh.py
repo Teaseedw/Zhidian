@@ -13,7 +13,7 @@ import triangle
 import inkrail
 
 
-def classify(path, category="auto"):
+def classify(path, category="auto", span=None):
     if category and category != 'auto':
         return category
     p = str(path).replace("\\", "/").lower()
@@ -24,7 +24,13 @@ def classify(path, category="auto"):
         return 'jewel'
     if any(k in p for k in ('瞳','眉','鼻','表情','眼','舌','唇','嘴','睫','腮','酒窝','lash','eye','mouth','lips')):
         return 'face'
-    if any(k in p for k in ('马尾','发尾','前发','后脑','刘海','头发','披发','白发','金发','后发','鬓','侧发','辫','麻花','hair','bang','braid')):
+    if any(k in p for k in ('长发','长前发','长后发','短发','短后','長髪','ロングヘア','马尾','发尾','前发','后脑','刘海','头发','披发','白发','金发','后发','鬓','侧发','辫','麻花','hair','bang','braid')):
+        short=any(k in p for k in ('短发','短后','短前发','短髪','ショート','shorthair','short hair'))
+        named=any(k in p for k in ('长发','长前发','长后发','长侧发','長髪','ロングヘア','long hair','longhair','long_hair'))
+        # A small tuft inside a long-hair folder stays in the ordinary class.
+        # A long front lock can also be named only "side" inside a bangs group.
+        if not short and (named if span is None else span>=(.19 if named else .30)):
+            return 'longHair'
         return 'hair'
     if any(k in p for k in ('身体','裙','衣','腿','手','臂','裤','披肩','外套','腹','鞋','胸','袖','背','身子','腰饰','围巾','coat','body','skirt','dress','cloth','shirt','sleeve')):
         return 'body'
@@ -189,7 +195,8 @@ def _aligned_stations(q,tangent,length,pitch,bases):
     return np.sort((x[i]+step[i]*f)%length[-1])
 
 
-def _stations(p, pitch, phase, *, bases=None, ink=None, tolerance=None, alpha=None):
+def _stations(p, pitch, phase, *, bases=None, ink=None, tolerance=None, alpha=None,
+              balance_hair=False):
     """Smooth the sampling rate around bends, keeping a reference phase on straights."""
     q = _closed(p)
     ds = np.linalg.norm(np.diff(q,axis=0),axis=1)
@@ -226,7 +233,8 @@ def _stations(p, pitch, phase, *, bases=None, ink=None, tolerance=None, alpha=No
     if ink is not None or tolerance is not None:
         physical=_arc(q)
         return inkrail.chord_stations(q,physical,np.interp(positions,length,physical),
-                                      ink,tolerance or .70,pitch=pitch,alpha=alpha,aligned=aligned is not None)
+                                      ink,tolerance or .70,pitch=pitch,alpha=alpha,
+                                      aligned=aligned is not None,balance_hair=balance_hair)
     return pts
 
 
@@ -506,29 +514,37 @@ def _add_interior(g, rgba, sd, pad, pitch, gap, kind, detail, rows,
     dx,dy=stride, stride*math.sqrt(.75)
     ys=np.arange(.5,h,dy)
     ys += (h-ys[-1]-.5)/2
+    # A large stride on plain paint may leave both outside rows too
+    # near the rail. Centre complete rows instead of clipping both ends.
+    centered=flat and min(w,h)>=8*pitch and dx>.5*min(w,h)
+    if centered and len(ys)>1 and ys[0]<edge_inset+1.45*pitch:
+        ys=ys[:-1]+dy*.5
     for j,y in enumerate(ys):
         xs=np.arange(.5+(j%2)*dx*.5,w,dx)
+        if centered and w<2*dx:
+            xs=w/2+np.array([-.42,.42])*dx if w>=1.30*dx else np.array([w/2])
         if len(xs):
             xs=xs[sd[int(y)+pad,xs.astype(int)+pad]>edge_inset+pitch*.43]
             p=np.c_[xs,np.full(len(xs),y)]
             for pt in p[ref.query(p)[0]>min(stride*.63,pitch*(2.5 if skin else 1.35))]:
                 g.point(pt)
     # A narrow pocket between guides can fall entirely between lattice
-    # stations. A flat layer with a working lattice needs no second pass.
+    # stations. A very sparse fill still needs a transition at the border.
     if not skin and (guide_paths or len(g.points)==first_support):
         _fill_gaps(g,alpha,sd,pad,pitch,edge_inset,stride,ref,near,first_support)
-    elif not skin and not flat and stride>3.4*pitch*fill_spacing:
+    elif not skin and stride>3.4*pitch*fill_spacing:
         # A wide flat area has a much sparser lattice than its boundary.
         # Bridge the jump only where a run of short edges would fan out.
         step=pitch*fill_spacing/max(.25,min(1.,math.sqrt(detail)))
         existing=cKDTree(g.points)
+        separation=(1.45 if flat else 1.6)*step
         candidates=[]
         for line in _rings(sd,edge_inset+2.15*step):
             if _arc(_closed(line))[-1]<6*step:continue
             loop=_closed(_smooth_loop(line-pad,step))
             s=_arc(loop)
-            pts=_interp(s,loop,np.arange(0.,s[-1]-1.3*step,2.55*step))
-            for p in pts[existing.query(pts)[0]>1.6*step]:
+            pts=_interp(s,loop,np.arange(0.,s[-1]-1.3*step,(2.25 if flat else 2.55)*step))
+            for p in pts[existing.query(pts)[0]>separation]:
                 x,y=np.floor(p).astype(int)
                 if 0<=x<w and 0<=y<h and alpha[y,x] and sd[y+pad,x+pad]>edge_inset+step:
                     candidates.append(p)
@@ -538,7 +554,7 @@ def _add_interior(g, rgba, sd, pad, pitch, gap, kind, detail, rows,
             for i,p in enumerate(candidates):
                 if available[i]:
                     g.point(p)
-                    available[nearby.query_ball_point(p,1.6*step)]=False
+                    available[nearby.query_ball_point(p,separation)]=False
 
 
 def _fill_gaps(g,alpha,sd,pad,pitch,inset,stride,ref,near,first_support):
@@ -561,7 +577,9 @@ def _fill_gaps(g,alpha,sd,pad,pitch,inset,stride,ref,near,first_support):
         clearance=np.minimum(clearance,near.query(p)[0])
     radius=np.zeros(valid.shape)
     radius[y,x]=clearance
-    peak=(clearance==nd.maximum_filter(radius,3)[y,x])&(clearance>max(.60*pitch,.28*stride))
+    # Sparse body presets use large strides. Do not dismiss a valid
+    # pocket just because it only has room for a single support.
+    peak=(clearance==nd.maximum_filter(radius,3)[y,x])&(clearance>max(.60*pitch,.135*stride))
     if not peak.any():
         return
     p=p[peak]
@@ -576,6 +594,51 @@ def _fill_gaps(g,alpha,sd,pad,pitch,inset,stride,ref,near,first_support):
         if available[i]:
             g.point(p[i])
             available[nearby.query_ball_point(p[i],separation)]=False
+
+
+def _flat_caps(q,pitch,alpha):
+    """Close a short flat between converging banks, even beside a second tip."""
+    n=len(q)
+    if n<6:return q
+    h,w=alpha.shape
+    keep=np.ones(n,bool)
+    used=np.zeros(n,bool)
+    d=np.linalg.norm(np.roll(q,-1,axis=0)-q,axis=1)
+    for i in np.flatnonzero(d<.56*pitch):
+        ids=np.array([i-1,i,i+1,i+2])%n
+        if used[ids].any():continue
+        left,a,b,right=q[ids]
+        mid=.5*(a+b)
+        direction=mid-.5*(left+right)
+        length=np.linalg.norm(direction)
+        if length<max(.34*pitch,1.15*d[i]):continue
+        axis=direction/length
+        if min((mid-left)@axis,(mid-right)@axis)<.43*length:continue
+        side=np.array([-axis[1],axis[0]])
+        width=(left-mid)@side
+        # An ordinary short edge or a notch fails the convexity/ink tests.
+        if width*((a-b)@side)<=0 or abs(width)<.71*d[i]:continue
+        if abs((a-b)@axis)>.74*d[i]:continue
+        x,y=np.floor(mid-np.linspace(.22,1.15,8)[:,None]*direction).astype(int).T
+        ok=(x>=0)&(x<w)&(y>=0)&(y<h)
+        if not np.any(alpha[y[ok],x[ok]]):continue
+        apex=mid+axis*min(.30*length,.36*pitch)
+        # No paint can be lost where the new apex cuts off the two corners.
+        x0,y0=np.maximum(0,np.floor(q[ids].min(axis=0)).astype(int))
+        x1,y1=np.minimum([w,h],np.ceil(q[ids].max(axis=0)).astype(int))
+        if x0>=x1 or y0>=y1:continue
+        yy,xx=np.nonzero(alpha[y0:y1,x0:x1])
+        if len(xx)==0:continue
+        xy=np.c_[xx+x0+.5,yy+y0+.5]
+        def inside(p,r):
+            v=r-p
+            return width*((xy[:,0]-p[0])*v[1]-(xy[:,1]-p[1])*v[0])>=-1.e-6
+        before=inside(left,a)&inside(a,b)&inside(b,right)
+        if np.any(before&~(inside(left,apex)&inside(apex,right))):continue
+        q[i]=apex
+        keep[ids[2]]=False
+        used[ids]=True
+    return q[keep]
 
 
 def _pointed_caps(q,pitch,alpha):
@@ -621,18 +684,21 @@ def _shared_tips(q,pitch,alpha,g):
     v=np.roll(q,-1,0)-q
     angle=np.sum(u*v,axis=1)/np.maximum(1.e-7,np.linalg.norm(u,axis=1)*np.linalg.norm(v,axis=1))
     keep=np.ones(n,bool)
-    for j in np.flatnonzero(angle>.88):
+    for j in np.flatnonzero(angle>.60):
         ids=(j+np.arange(-min(12,n//3),min(12,n//3)+1))%n
         half=len(ids)//2
         if not keep[ids].all():continue
         a,b=q[ids[half::-1]],q[ids[half:]]
         sa,sb=_arc(a),_arc(b)
-        spacing=min(.84*pitch,18.)
+        spacing=min(.70*pitch,25.)
         t=np.arange(0.,min(sa[-1],sb[-1]),spacing)
         if len(t)<3:continue
         left=_interp(sa,a,t)
         right=_interp(sb,b,t)
-        narrow=np.linalg.norm(left-right,axis=1)<min(.22*pitch,3.1)
+        # Collapse only a fully painted return. Contacts across a
+        # transparent notch must never be joined into a false spine.
+        narrow=np.linalg.norm(left-right,axis=1)<min(.33*pitch,13.)
+        narrow&=~inkrail.spill(alpha,left,right)
         count=np.logical_and.accumulate(narrow).sum()
         if count<3:continue
         path=(left[:count]+right[:count])*.5
@@ -664,7 +730,7 @@ def _join_tapers(q,pitch,alpha,g):
     channel. Both adjacent chords and the new tip are checked on the
     full-resolution image before replacing a section of the loop.
     """
-    clearance=min(.38*pitch,3.2)
+    clearance=min(.35*pitch,max(4.2,min(11.,.25*pitch)))
     if len(q)<6:return q
     # Longest turnarounds first, so that a nested pair cannot leave
     # behind two overlapping spines at the same end.
@@ -780,11 +846,94 @@ def _merge_close_banks(g,alpha,pitch):
         g.points,g.ids,g.edges=new.points,new.ids,new.edges
 
 
+def _fringe_mask(a,lab,objects,step):
+    # A detached antialias fleck can pull a single station out of line.
+    # Do not throw the pixel away. Give the nearby bank enough clearance
+    # over several steps and still test the original image at the end.
+    if len(objects)<2 or len(objects)>512:return None
+    sizes=np.bincount(lab.ravel())[1:]
+    if sizes.max()<240:return None
+    small=np.flatnonzero(sizes<=min(.003*sizes.max(),.28*step*step))
+    if not len(small):return None
+    limit=.25*float(a.max())
+    tiny=[i+1 for i in small if max(s.stop-s.start for s in objects[i])<=step
+          and a[objects[i]][lab[objects[i]]==i+1].max()<=limit]
+    if not tiny:return None
+    dust=np.isin(lab,tiny)
+    dist=nd.distance_transform_edt((a==0)|dust)
+    near=[v for v in tiny if dist[objects[v-1]][lab[objects[v-1]]==v].max()<=1.28*step]
+    if not near or len(near)>64:return None
+    return near,dist
+
+
+def _spread_clearance(field,ext,extra,lab,objects,step,pad):
+    if extra is None:return field
+    near,dist=extra
+    for idx in near:
+        ys,xs=objects[idx-1]
+        yy,xx=np.nonzero(lab[ys,xs]==idx)
+        yy+=ys.start
+        xx+=xs.start
+        margin=float(dist[yy,xx].max())+max(2.,.13*step)
+        x,y=np.mean(xx)+pad,np.mean(yy)+pad
+        width=max(3.4*step if margin<.95*step else 1.5*step,float(np.ptp(xx)+np.ptp(yy)))
+        x0,y0=max(0,int(x-2*width)),max(0,int(y-2*width))
+        x1,y1=min(field.shape[1],int(x+2*width+1)),min(field.shape[0],int(y+2*width+1))
+        vy,vx=np.ogrid[y0:y1,x0:x1]
+        offset=margin*np.exp(-.5*((vx-x)**2+(vy-y)**2)/width**2)
+        block=field[y0:y1,x0:x1]
+        np.maximum(block,offset+ext[y0:y1,x0:x1],out=block)
+    return field
+
+
+def _taper_banks(q,pitch,alpha):
+    """Give overextended tips a short, graded pair of shoulder edges."""
+    if len(q)<8:return q
+    d=np.linalg.norm(np.roll(q,-1,0)-q,axis=1)
+    typical=np.clip(np.median(d),.55*pitch,pitch*1.1)
+    out=[]
+    for i,u in enumerate(q):
+        prev,nxt=q[i-1],q[(i+1)%len(q)]
+        if min(d[i-1],d[i])<1.42*typical:
+            out.append(u)
+            continue
+        axis=u-(prev+nxt)*.5
+        length=np.linalg.norm(axis)
+        if length<1.25*typical or np.linalg.norm(nxt-prev)>1.45*length:
+            out.append(u)
+            continue
+        axis/=length
+        lo=np.maximum(np.floor(np.minimum(np.minimum(prev,nxt),u)-1).astype(int),0)
+        hi=np.ceil(np.maximum(np.maximum(prev,nxt),u)+1).astype(int)
+        y,x=np.nonzero(alpha[lo[1]:hi[1],lo[0]:hi[0]])
+        if not len(x):
+            out.append(u)
+            continue
+        samples=np.c_[x,y]+lo+.5-u
+        axial=samples@axis
+        across=samples@np.array([-axis[1],axis[0]])
+        nearest=np.max(axial[np.abs(across)<.43*typical],initial=-np.inf)
+        if not np.isfinite(nearest) or nearest<-.75*length:
+            out.append(u)
+            continue
+        retreat=min(.31*typical,max(0.,-nearest-.235*typical))
+        tip=u-retreat*axis
+        for right,bank in enumerate((prev,nxt)):
+            pt=tip+.45*(bank-tip)
+            normal=bank-u
+            normal=normal-axis*(normal@axis)
+            pt+=.105*normal
+            if right:out.append(tip)
+            out.append(pt)
+    return np.array(out)
+
+
 def _contour_graph(rgba, step, rows, kind, detail, *, edge_spacing=1.,
                    edge_gap=1., smoothing=1., sensitivity=1., fill_spacing=1.,
                    texture_weight=1., contact_offset=1., outer_distance=0., inner_distance=0.,
-                   fill_blank=True):
+                   fill_blank=True, interior_step=None, back_stride=1.):
     h,w=rgba.shape[:2]
+    interior_step=step if interior_step is None else interior_step
     a=rgba[:,:,3]
     g=_Graph()
     support=a>0
@@ -800,13 +949,17 @@ def _contour_graph(rgba, step, rows, kind, detail, *, edge_spacing=1.,
     # opacity antialias samples which would vanish at the ink threshold.
     gap=max(1.8,.44*step*edge_gap)
     pad=int(math.ceil(max(gap+step*.36,outer_distance)+5))
-    A=np.pad(a,pad)
+    fringe=_fringe_mask(a,lab,objects,step)
+    silhouette=a
+    if fringe is not None:
+        silhouette=np.where(np.isin(lab,fringe[0]),0,a)
+    A=np.pad(silhouette,pad)
     # A global cutoff cuts across the middle of fading locks. Compare
     # with nearby paint while keeping the original support for coverage.
-    local=nd.maximum_filter(a,size=11)
+    local=nd.maximum_filter(silhouette,size=11)
     peak=float(a.max())
     tone=rgba.copy()
-    tone[:,:,3]=np.rint(255.*a/np.maximum(local,.18*peak)).astype(np.uint8)
+    tone[:,:,3]=np.rint(255.*silhouette/np.maximum(local,.18*peak)).astype(np.uint8)
     relative=np.pad(tone[:,:,3],pad)
     sm=nd.gaussian_filter(relative.astype(np.float32),np.clip(.056*step,.48,1.4))
     core=sm>.45*sm.max()
@@ -846,6 +999,9 @@ def _contour_graph(rgba, step, rows, kind, detail, *, edge_spacing=1.,
     # outer path still encloses every source texel. Bound the opening
     # by the available half-width so thin ribbons remain represented.
     pitch=max(2.,step*edge_spacing)
+    # Coarsen long straight sections only. Keep the old tip clearance and
+    # spine spacing as the two banks meet at the end of a lock.
+    tip_pitch=pitch/back_stride
     thread=(reach<=3.1 or (reach<=4.3 and reach<.38*pitch) or (reach<.74*pitch and
             np.count_nonzero(ink>.204*pitch)<.22*np.count_nonzero(ink)))
     radius=min(.235*pitch,.62*reach,2.55 if kind in ('hair','face') else 15.)
@@ -896,6 +1052,7 @@ def _contour_graph(rgba, step, rows, kind, detail, *, edge_spacing=1.,
             # rows an explicit gap is measured from the fitted middle.
             outside=max(safety,outer_distance-depth)
             field=np.maximum(sd+outside+.5,ext+safety)
+        if role==1:field=_spread_clearance(field,ext,fringe,lab,objects,step,pad)
         if role==3:_merge_close_banks(g,a,pitch)
         if role==3 and offsets:
             # Preserve room for the support row even when the contact
@@ -920,9 +1077,12 @@ def _contour_graph(rgba, step, rows, kind, detail, *, edge_spacing=1.,
             if role==2:
                 loop=line
                 tolerance=.68 if kind in ('hair','face') else np.clip(pitch*.068,.70,2.6)
-                q=_stations(loop,pitch,phase,bases=bases,ink=ink,tolerance=tolerance,alpha=A)-pad
-                q=_shared_tips(q,pitch,a,g)
-                q=_join_tapers(q,pitch,a,g)
+                if back_stride>1.:
+                    tolerance=min(1.5,.68+(back_stride-1.)*min(2.,.046*tip_pitch))
+                q=_stations(loop,pitch,phase,bases=bases,ink=ink,tolerance=tolerance,
+                            alpha=A,balance_hair=kind=='hair')-pad
+                q=_shared_tips(q,tip_pitch,a,g)
+                q=_join_tapers(q,tip_pitch,a,g)
             elif role==1 and (outer_pitch>12 or thread):
                 # Keep the outer stations far enough around sharp bends to
                 # avoid the dense pixel-by-pixel coverage fallback at low density.
@@ -941,8 +1101,10 @@ def _contour_graph(rgba, step, rows, kind, detail, *, edge_spacing=1.,
                     center=np.array([xs.mean()+x0,ys.mean()+y0])+.5-pad
                     radius=max(2.8,min(3.5,outside))
                     q=center+radius*np.array([[0.,-1.],[.866,.5],[-.866,.5]])
-            if role==1 and not hole and kind in ('hair','face'):
-                q=_pointed_caps(q,outer_pitch,a)
+            if role==1 and not hole and (kind in ('hair','face') or thread or max(w,h)>4*min(w,h)):
+                q=_pointed_caps(q,min(outer_pitch,tip_pitch),a)
+                q=_flat_caps(q,min(outer_pitch,tip_pitch),a)
+                q=_taper_banks(q,min(outer_pitch,tip_pitch),a)
             if role==3 and contacts is not None and len(q)>=3:
                 # Leave room for the fitted rim through a taper. Retain
                 # intact runs of the support loop only where they fit.
@@ -973,6 +1135,7 @@ def _contour_graph(rgba, step, rows, kind, detail, *, edge_spacing=1.,
         adjacent=nd.maximum_filter(np.isin(lab,major),size=max(3,2*int(outside+2)+1))
     supports=None
     for j,box in enumerate(objects,1):
+        if fringe is not None and j in fringe[0]:continue
         if np.prod([s.stop-s.start for s in box])>step**2*3:
             continue
         iy,ix=np.where(lab[box]==j)
@@ -994,15 +1157,15 @@ def _contour_graph(rgba, step, rows, kind, detail, *, edge_spacing=1.,
     # On diffuse paint the alpha fringe itself can be much wider than
     # the opaque region. Add only sparse supports in that unused expanse.
     if fill_blank and not thread and np.count_nonzero(support)>2.0*np.count_nonzero(core):
-        stride=2.4*step
+        stride=2.4*interior_step
         tree=cKDTree(g.points)
         for j,y in enumerate(np.arange(stride*.5,h,stride*.866)):
             xs=np.arange((.25+.5*(j%2))*stride,w,stride)
             xs=xs[support[int(y),xs.astype(int)]]
             xy=np.c_[xs,np.full(len(xs),y)]
-            for p in xy[tree.query(xy)[0]>1.3*step]:
+            for p in xy[tree.query(xy)[0]>1.3*interior_step]:
                 g.point(p)
-    _add_interior(g,rgba,sd,pad,step,gap+max(0.,contact_offset-1.)*(not thread),
+    _add_interior(g,rgba,sd,pad,interior_step,gap+max(0.,contact_offset-1.)*(not thread),
                   kind,detail,rows,sensitivity,fill_spacing,texture_weight,fill_blank)
     return g
 
@@ -1136,7 +1299,7 @@ def _support_rim(q,t,alpha,pk,segments,markers):
     return q,pk
 
 
-def _finish(g, a, pitch=6.):
+def _finish(g, a, pitch=6., *, retry_contour=False):
     tags=np.array(['','outer','rim','inner','guide','axis'])
     # A rectangular safety envelope is discarded after checking paint coverage.
     def solve(convex):
@@ -1178,6 +1341,10 @@ def _finish(g, a, pitch=6.):
     out=solve(False)
     if isinstance(out,tuple):
         return out
+    if retry_contour:
+        # A long chord cut across paint. Retrace before using the safety
+        # envelope, which can connect a tiny tip to a distant corner.
+        return None
     if out is not None:
         yy,xx=np.where(out)
         # Group coverage repairs spatially. Sampling consecutive missing
@@ -1196,10 +1363,145 @@ def _finish(g, a, pitch=6.):
     return out
 
 
+def _sound_patch(points,old,patch,tips,dst,alpha):
+    # Work in a small window. Reject a fold, a sliver, an empty face or
+    # a lost painted pixel locally, without discarding fixes on other bends.
+    nodes,ids=np.unique(np.asarray(patch).ravel(),return_inverse=True)
+    tri=ids.reshape(-1,3)
+    before=np.searchsorted(nodes,old)
+    xy=np.asarray([points[j] if j<len(points) else points[tips[0]] for j in nodes],float)
+    prev=xy.copy()
+    xy[np.searchsorted(nodes,tips)]=dst
+    side=np.linalg.norm(xy[tri]-xy[np.roll(tri,1,axis=1)],axis=2)
+    area=orient(xy,tri)
+    # Twice area divided by the product of the longer sides is sin(min angle).
+    if np.any(area<1.e-4) or np.any(area<math.sin(math.radians(10))*np.sort(side,axis=1)[:,1:].prod(1)):return False
+    lo=np.maximum(0,np.floor(np.minimum(xy.min(0),prev.min(0))).astype(int))
+    hi=np.minimum(alpha.shape[::-1],np.ceil(np.maximum(xy.max(0),prev.max(0))).astype(int))
+    if np.any(hi<=lo):return False
+    tile=alpha[lo[1]:hi[1],lo[0]:hi[0]]
+    cov,peak=raster(xy-lo,tri,tile)
+    if not peak.all():return False
+    was,_=raster(prev-lo,before,tile)
+    return not np.any((was>cov)&(tile>0))
+
+
+def _pair_outer_bends(mesh,alpha):
+    """Split shared outer apices on the final, painted two-row strip.
+
+    Fitting the ink may subdivide an inner chord after sampling the
+    outside. Follow the actual triangle neighbours so a nearby curl or a
+    second island cannot lend us the wrong station.
+    """
+    q,t,edges,kinds=mesh
+    outer=edges[kinds=='outer']
+    rim=edges[kinds=='rim']
+    if not len(outer) or not len(rim):return mesh
+    boundary=np.zeros(len(q),bool)
+    boundary[outer]=True
+    inner=np.zeros(len(q),bool)
+    inner[rim]=True
+    rim_edges={tuple(sorted(x)) for x in rim.tolist()}
+    band={}
+    for f in np.flatnonzero((boundary[t].sum(1)==1)&(inner[t].sum(1)==2)):
+        i,a,b=np.roll(t[f],-np.argmax(boundary[t[f]]))
+        if tuple(sorted((a,b))) in rim_edges:
+            band[i]=band.get(i,0)+1
+    fans={i for i,count in band.items() if count>1}
+    if not fans:return mesh
+    # Re-centre up to two flanking chords for a smooth transition.
+    neighbors={}
+    for a,b in outer:
+        neighbors.setdefault(a,set()).add(b)
+        neighbors.setdefault(b,set()).add(a)
+    near=fans.copy()
+    for _ in range(2):
+        near.update({v for i in near for v in neighbors[i]})
+    incident={i:[] for i in near}
+    for f in np.flatnonzero(np.isin(t,list(near)).any(1)):
+        for j,i in enumerate(t[f]):
+            if i in near:incident[i].append((f,t[f,(j+1)%3],t[f,(j+2)%3]))
+    points=q.tolist()
+    faces=t.tolist()
+    lines=edges.tolist()
+    cuts={}
+    flanks=set()
+    for i in sorted(near & band.keys(),key=lambda j:(j not in fans,j)):
+        links=incident[i]
+        n=band[i]
+        if n>4 or len(links)!=n+2 or inner[i]:continue
+        # Walk from one outer neighbour, across the rim chords, to the other.
+        chain={a:(f,b) for f,a,b in links}
+        sides=[a for a in chain if boundary[a]]
+        if len(sides)!=1 or len(chain)!=len(links):continue
+        left=sides[0]
+        ids=[left]
+        order=[]
+        while ids[-1] in chain and len(order)<len(links):
+            f,v=chain[ids[-1]]
+            ids.append(v)
+            order.append(f)
+        right=ids[-1]
+        if len(order)!=len(links) or not boundary[right] or left==right:continue
+        if neighbors[i]!={left,right}:continue
+        p=q[i]
+        side=q[[left,right]]-p
+        width=np.linalg.norm(side,axis=1)
+        a=q[ids[1:-2]]
+        v=q[ids[2:-1]]-a
+        length=np.linalg.norm(v,axis=1)
+        if min(width)<2. or min(length)<2.:continue
+        unit=side/width[:,None]
+        direction=v/length[:,None]
+        dot=direction@unit.T
+        if np.any(dot[:,0]>-.58) or np.any(dot[:,1]<.58):continue
+        # Meet each perpendicular bisector on its own half of the bend.
+        delta=((a+.5*v-p)*direction).sum(1)
+        shift=delta/np.abs(dot[np.arange(n),(delta>0).astype(int)])
+        if n==1 and (i not in flanks or abs(shift[0])<.055*length[0]):continue
+        if n>1:
+            gap=.62*np.minimum(length[1:],length[:-1])
+            step=np.maximum(gap-np.diff(shift),0.)
+            shift+=np.r_[0.,np.cumsum(step)]-.5*step.sum()
+        shift=np.clip(shift,-.55*width[0],.55*width[1])
+        dst=p+np.abs(shift[:,None])*unit[(shift>0).astype(int)]
+        phase=((dst-a)*v).sum(1)/length**2
+        if np.any(abs(phase-.5)>.24):continue
+        if n>1 and np.any(np.diff(shift)<.68*gap):continue
+        # Replace the fan with a continuous zigzag. Keep every inner edge.
+        start=len(points)
+        tips=[i]+list(range(start,start+n-1))
+        # Check just this sector, including any already adjusted neighbours.
+        old=[faces[f] for f in order]
+        patch=[row.copy() for row in old]
+        patch[-1][patch[-1].index(i)]=tips[-1]
+        for j in range(1,n):
+            patch[j+1]=[tips[j],ids[j+1],ids[j+2]]
+            patch.append([tips[j-1],ids[j+1],tips[j]])
+        if not _sound_patch(points,old,patch,tips,dst,alpha):continue
+        points[i]=dst[0].tolist()
+        points.extend(dst[1:].tolist())
+        if n>1:
+            cuts[i,right]=tips[-1]
+            flanks.update((left,right))
+            flanks.update(neighbors[left],neighbors[right])
+            for f,row in zip(order,patch):faces[f]=row
+            faces.extend(patch[len(order):])
+            lines.extend(zip(tips,tips[1:]))
+    if not cuts:return mesh
+    for f in np.flatnonzero(kinds=='outer'):
+        a,b=edges[f]
+        lines[f]=(cuts.get((a,b),a),cuts.get((b,a),b))
+    xy=np.asarray(points)
+    tri=np.asarray(faces,np.int32)
+    tags=np.concatenate([kinds,np.full(len(lines)-len(edges),'outer')])
+    return xy,tri,np.asarray(lines,np.int32),tags
+
+
 def generate(image, path, rows=3, density=1.0, detail=1.0, category='auto', *,
              edge_spacing=1., edge_gap=1., smoothing=1., sensitivity=1., fill_spacing=1.,
              texture_weight=1., contact_offset=1., outer_distance=0., inner_distance=0.,
-             fill_blank=True):
+             fill_blank=True, edge_density=None, span=None):
     """Build protected rows and a constrained Delaunay interior from one RGBA image."""
     if rows not in (2,3):
         raise ValueError('护边排数应为 2 或 3')
@@ -1207,17 +1509,44 @@ def generate(image, path, rows=3, density=1.0, detail=1.0, category='auto', *,
     detail=float(np.clip(detail,.01,5.))
     rgba=np.asarray(image.convert('RGBA'))
     h,w=rgba.shape[:2]
-    kind=classify(path, category)
+    kind=classify(path,category,span)
+    long_hair=kind=='longHair'
+    if long_hair:kind='hair'
     md=min(w,h)
     pitch={'face':np.clip(4.8+.042*md,4.6,14),
            'skin':np.clip(5+.045*md,5,21),
            'hair':np.clip(5.3+.048*md,5.2,20),
            'body':np.clip(9.+.055*md,9,52),
            'jewel':np.clip(5.2+.060*md,4.8,20)}.get(kind,np.clip(6+.048*md,5,30))
-    step=float(np.clip(pitch/math.sqrt(density),2.25,192.))
-    graph=_contour_graph(rgba,step,rows,kind,detail,edge_spacing=edge_spacing,
-                         edge_gap=edge_gap,smoothing=smoothing,
-                         sensitivity=sensitivity,fill_spacing=fill_spacing,fill_blank=fill_blank,
-                         texture_weight=texture_weight,contact_offset=contact_offset,
-                         outer_distance=outer_distance,inner_distance=inner_distance)
-    return _finish(graph,rgba[:,:,3],step*edge_spacing)
+    edge_density=density if edge_density is None else float(np.clip(edge_density,.008,5.5))
+    step=float(np.clip(pitch/math.sqrt(edge_density),2.25,192.))
+    interior_step=pitch/math.sqrt(density)
+    back_stride=1.
+    if long_hair:
+        # Length changes the stride along the hair, never across its outline.
+        length=1. if span is None else float(np.clip((span-.19)/.26,0.,1.))
+        edge_spacing*=1.25+.35*length
+        interior_step*=1.38+.45*length
+        name=str(path).lower()
+        if any(t in name for t in ('后发','后长发','後髪','後ろ髪','後髮','后髮','back hair','backhair','back_hair','rear hair')):
+            back_stride=1.+.47*(.65+.35*length)
+            interior_step*=1.+.34*(.65+.35*length)
+    interior_step=float(np.clip(interior_step,2.25,192.))
+    tip_step=step*edge_spacing
+    strides=(back_stride,1.+.85*(back_stride-1.),1.) if back_stride>1. else (1.,)
+    for stride in strides:
+        graph=_contour_graph(rgba,step,rows,kind,detail,edge_spacing=edge_spacing*stride,
+                             interior_step=interior_step,back_stride=stride,
+                             edge_gap=edge_gap,smoothing=smoothing,
+                             sensitivity=sensitivity,fill_spacing=fill_spacing,fill_blank=fill_blank,
+                             texture_weight=texture_weight,contact_offset=contact_offset,
+                             outer_distance=outer_distance,inner_distance=inner_distance)
+        mesh=_finish(graph,rgba[:,:,3],tip_step,retry_contour=stride>1.)
+        if mesh is not None:
+            break
+    if rows==2:
+        mesh=_pair_outer_bends(mesh,rgba[:,:,3])
+    # In a taper the two contact rows can meet before the last painted
+    # pixels. Extend the shared row only where the rim is unsupported.
+    from tip_support import extend
+    return extend(mesh,rgba[:,:,3],tip_step)

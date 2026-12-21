@@ -3,7 +3,7 @@ import numpy as np
 import profiles
 import inkrail
 from paintmesh import classify, generate, raster, orient, edgelist
-from strokes import candidates
+from strokes import candidates, _shoulders
 
 CATEGORIES={**profiles.CATEGORIES,'auto':'自动'}
 def summary(q,t):
@@ -68,9 +68,9 @@ def check(mesh, alpha, transform, *, trim_empty=False, uv_map=None):
     return (q,t,e,k),stats
 
 
-def candidate(mesh, alpha, transform):
+def candidate(mesh, alpha, transform, *, trim_empty=True):
     from _native_mesh import _validate_intersections
-    out, stats = check(mesh, alpha, transform, trim_empty=True)
+    out, stats = check(mesh, alpha, transform, trim_empty=trim_empty)
     q,t=out[:2]
     vertices=q if transform is None else (q@transform[:2]+transform[2]).astype(np.float32)
     try:
@@ -87,6 +87,8 @@ def build(im, path, opts, transform=None):
     profile=profiles.from_job(opts)
     rows=profile['params']['rows']
     scale=opts.get('densityScale',1.)
+    edge_scale=opts.get('edgeScale',scale)
+    span=opts.get('paintedSpan')
     alpha=np.asarray(im.getchannel('A'))
     if not alpha.any():
         raise ValueError("该图层全透明")
@@ -95,13 +97,18 @@ def build(im, path, opts, transform=None):
         # Use stroke overrides only if the geometry really is an ink curve.
         cfg=profiles.for_category(profile,'stroke')
         for m,typ in candidates(alpha,rows,cfg['density']*scale,category=='stroke',
-                                rgba=np.asarray(im),
+                                rgba=np.asarray(im),path=path,row_density=cfg['density']*edge_scale,
                                 smoothing=cfg['smoothing'],stroke_spacing=cfg['strokeSpacing'],
                                 stroke_margin=cfg['strokeMargin'],
                                 contact_offset=cfg['contactOffset'],outer_distance=cfg['outerDistance'],
                                 inner_distance=cfg['innerDistance']):
             try:
-                mesh,stats=candidate(m,alpha,transform)
+                supported=_shoulders(m,alpha)
+                try:
+                    mesh,stats=candidate(supported,alpha,transform,trim_empty=False)
+                except ValueError:
+                    if len(supported[0])==len(m[0]):raise
+                    mesh,stats=candidate(m,alpha,transform,trim_empty=False)
                 stats['type']=typ
                 stats['category']='stroke'
                 return mesh,stats
@@ -109,11 +116,12 @@ def build(im, path, opts, transform=None):
                 errors.append(str(exc))
         if category=='stroke':
             raise ValueError('未找到连续且完整覆盖原画的笔画，请尝试自动类型或其他密度')
-    kind=classify(path,category)
+    kind=classify(path,category,span)
     cfg=profiles.for_category(profile,kind)
     for adjust in [1.,1.09,.94]:
         try:
             m=generate(im,path,rows,cfg['density']*scale*adjust,cfg['detail'],kind,
+                       edge_density=cfg['density']*edge_scale*adjust,span=span,
                        edge_spacing=cfg['edgeSpacing'],edge_gap=cfg['edgeGap'],
                        smoothing=cfg['smoothing'],
                        sensitivity=cfg['guideSensitivity']*max(.5,cfg['textureWeight']**.45),
@@ -131,33 +139,60 @@ def build(im, path, opts, transform=None):
     raise ValueError(errors[-1] if errors else '未找到覆盖完整的网格')
 
 
-def refine_cutout(im, source, generated, transform):
-    """Retain a shared texture's original clipping edges in every keyform.
+def _clip_inside(points, segments, clearance=0.):
+    # Even/odd works for multiple islands, nested holes and either winding.
+    x,y=points.T
+    inside=np.zeros(len(points),bool)
+    near=np.zeros(len(points),bool)
+    for (a,b),(c,d) in segments:
+        u,v=c-a,d-b
+        if v:
+            inside^=((y>b)!=(y>d)) & (x < a+(y-b)*(u/v))
+        if clearance:
+            den=u*u+v*v
+            if den==0:raise ValueError('原裁切边界有重合点')
+            s=np.clip(((x-a)*u+(y-b)*v)/den,0.,1.)
+            near|=(x-a-s*u)**2+(y-b-s*v)**2 < clearance**2
+    return inside & ~near
 
-    Only insert candidate points strictly inside each old face. A child triangle
-    inherits a single affine key transformation, even along a sharp bend.
-    """
-    from scipy.spatial import Delaunay
-    q,t=source
-    vertices=list(q)
-    result=[]
-    points=generated[0]
-    for face in t:
-        a,b,c=q[face]
-        uv=(points-a)@np.linalg.inv(np.array([b-a,c-a]))
-        accept=(uv.min(axis=1)>.075)&(uv.sum(axis=1)<.925)
-        interior=points[accept]
-        if not len(interior):
-            result.append(face)
-            continue
-        n=len(vertices)
-        vertices.extend(interior)
-        indices=np.r_[face,np.arange(n,len(vertices))]
-        local=np.vstack([a,b,c,interior])
-        result.extend(indices[Delaunay(local).simplices])
-    q,t=np.asarray(vertices),np.asarray(result,dtype=np.int32)
-    neg=orient(q,t)<0
-    t[neg]=t[neg][:,[0,2,1]]
-    edges,count=edgelist(t)
+
+def refine_cutout(im, source, generated, transform, pins=()):
+    """Rebuild inside a fixed clipping outline, independent of old interior faces."""
+    import triangle
+    from scipy.spatial import cKDTree
+    from _native_mesh import _validate_intersections
+    old,faces=source
+    if any(type(i)!=int or not 0<=i<len(old) for i in pins) or len(set(pins))!=len(pins):
+        raise ValueError('胶水顶点编号无效')
+    _validate_intersections(old.tolist(),faces.tolist())
+    edges,count=edgelist(faces)
     rim=edges[count==1]
-    return candidate((q,t,rim,np.full(len(rim),'outer')),np.asarray(im.getchannel('A')),transform)
+    if not len(rim) or count.max()>2:raise ValueError('原裁切边界无效')
+    # Use a canonical order so repeated applications (including reordered
+    # source triangles after a save) feed exactly the same constraints.
+    fixed=np.union1d(rim.ravel(),np.asarray(pins,dtype=int))
+    fixed=fixed[np.lexsort((old[fixed,1],old[fixed,0]))]
+    index=np.full(len(old),-1,int)
+    index[fixed]=np.arange(len(fixed))
+    boundary=np.unique(np.sort(index[rim],axis=1),axis=0)
+    fixed=old[fixed]
+    segments=fixed[boundary]
+    pitch=np.median(np.linalg.norm(segments[:,1]-segments[:,0],axis=1))
+    points=rounded(generated[0],transform)
+    points=points[cKDTree(fixed).query(points)[0]>max(.3,.28*pitch)]
+    points=points[_clip_inside(points,segments,max(.15,.10*pitch))]
+    vertices=np.vstack([fixed,points])
+    if len(vertices)>32767:raise ValueError('布点超出可编辑范围，请调低密度')
+    data=triangle.triangulate(dict(vertices=vertices,segments=boundary.astype(np.int32)),'pQ')
+    if 'triangles' not in data or not np.array_equal(data['vertices'],vertices):
+        raise ValueError('无法保留原裁切边界')
+    t=data['triangles']
+    t=t[_clip_inside(vertices[t].mean(axis=1),segments)]
+    if not len(t):raise ValueError('原裁切范围内没有可用三角形')
+    alpha=np.asarray(im.getchannel('A'))
+    mesh,stats=candidate((vertices,t,boundary,np.full(len(boundary),'outer')),alpha,transform)
+    q,t=mesh[:2]
+    edges,count=edgelist(t)
+    if not np.array_equal(q[:len(fixed)],rounded(fixed,transform)) or not np.array_equal(edges[count==1],boundary):
+        raise ValueError('裁切边界或胶水点发生变化，保留原网格')
+    return mesh,stats

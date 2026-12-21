@@ -125,7 +125,12 @@ def _compare(project, item, profile):
                 or np.any(original.max(axis=0) < box[2:]-slack)
                 or np.any(np.ptp(original, axis=0) > 2*extent + 40)):
             raise ValueError('网格与原画范围不一致')
-        trial, stats = weave.build(image, item['path'], {'profile': profile})
+        from meshpolicy import layer_options
+        from overview import canvas_size
+        params=profile['params']
+        layout=layer_options(image,project._records[key]['affine'],canvas_size(project),
+                             params['canvasAdapt'],params['sizeContrast'])
+        trial, stats = weave.build(image,item['path'],dict(profile=profile,**layout))
     pitch, fill, share = _features(*trial[:2])
     return stats['category'], (
         math.log(rim/pitch),

@@ -21,23 +21,30 @@ def active_image(image, threshold):
     return filtered
 
 
-def canvas_factor(image, affine, canvas, strength, size_contrast=1.):
-    """Use visible source area projected onto the canvas, excluding padding."""
-    if not strength and not size_contrast:
-        return 1.
+def layer_options(image, affine, canvas, strength, size_contrast=1.):
+    """Measure painted area and length in the model's canvas frame."""
     width,height=canvas
     if min(width,height)<=0:
         raise ValueError('无法读取画布尺寸')
-    area=np.count_nonzero(np.asarray(image.getchannel('A')))
-    if affine is not None:
-        area*=abs(float(np.linalg.det(affine[:2])))
+    alpha=image.getchannel('A')
+    transform=np.eye(2) if affine is None else affine[:2]
+    area=np.count_nonzero(np.asarray(alpha))*abs(float(np.linalg.det(transform)))
     ratio=area/(width*height)
     if not math.isfinite(ratio) or ratio<=0:
         raise ValueError('无法计算有效图层面积')
-    # Full density at 5% of the canvas. A continuous power curve avoids
-    # visible jumps at size class boundaries. Limit reduction for tiny parts.
+    x,y,u,v=alpha.getbbox()
+    span=max(np.array([u-x,v-y])*np.linalg.norm(transform,axis=1))/max(width,height)
     low=max(.18,min(1.,(ratio/.05)**(1./3.)))
     adapt=1.-strength*.01*(1.-low)
-    # Pivot at 1% coverage. Bound the log response for specks and backgrounds.
-    contrast=math.exp(.35*size_contrast*math.tanh(math.log(.01/ratio)/3.))
-    return adapt*contrast
+    # Keep the original small-component response. Above one percent of
+    # the canvas, thin the interior without pushing the protection rows apart.
+    log=math.log(.01/ratio)
+    response=.35*math.tanh(log/3.) if log>=0 else .55*math.tanh(log/2.35)
+    contrast=math.exp(size_contrast*response)
+    return dict(densityScale=adapt*contrast,edgeScale=adapt*max(1.,contrast),
+                paintedSpan=float(span))
+
+
+def canvas_factor(image, affine, canvas, strength, size_contrast=1.):
+    if not strength and not size_contrast:return 1.
+    return layer_options(image,affine,canvas,strength,size_contrast)['densityScale']

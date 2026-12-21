@@ -226,16 +226,131 @@ def mesh_forms(model, mesh):
     return result
 
 
+def path_controllers(model,extensions):
+    """Find both the path owner and additional meshes following that path."""
+    f=model.field
+    found=[]
+    for e in extensions:
+        if e.tag=='CTopologyObserverExtension':
+            watchers=f(e,'observers')
+            if watchers is None or str(len(watchers))!=watchers.get('count'):
+                raise ValueError('变形路径观察列表不完整')
+            nodes=map(model.resolve,watchers)
+        elif e.tag=='CControllerExtension':
+            nodes=[e]
+        else:
+            continue
+        for c in nodes:
+            if c.tag!='CControllerExtension':
+                raise ValueError('存在尚不支持的顶点绑定，保留原网格')
+            if c not in found:found.append(c)
+    return found
+
+
+def _rebind(model,mesh,controllers,old,old_ids,new,tris,uids,forms):
+    """Stage changes on detached target lists. Other participants retain their exact refs."""
+    import numpy as np
+    from copy import deepcopy
+    from scipy.spatial import cKDTree
+    f=model.field
+    changes=[]
+    shared=set()
+    def require(ok):
+        if not ok:raise ValueError('变形路径的绑定数据不完整或类型不支持，已保留原网格')
+    def vector(node):
+        return np.array([float(f(node,k).text) for k in 'xy'])
+    def stamp(node,value):
+        require(node is not None and not node.get('xs.id'))
+        changes.append((node,format(value,'.9g') if isinstance(value,float) else str(value)))
+    for c in controllers:
+        curves=f(c,'controlCurves')
+        require(curves is not None and len(curves)==1)
+        curve=model.resolve(curves[0])
+        require(f(curve,'isOpen').text=='true')
+        targets=f(c,'targetPoints')
+        require(targets is not None and len(targets)==int(targets.get('count')))
+        selected=[]
+        samples={}
+        indices=set()
+        for y in targets:
+            ref=f(y,'_point')
+            if ref is None or f(ref,'_artMeshSource') is not mesh:continue
+            require(ref.tag=='MeshPointRef' and not any(n.get('xs.id') for n in y.iter()))
+            k=int(f(ref,'_index').text)
+            require(k not in indices and 0<=k<len(old_ids) and old_ids[k][0]==int(f(ref,'pointUid').text))
+            key=f(ref,'keyForm')
+            pos=f(ref,'positions')
+            require(key in forms and f(key,'positions') is pos)
+            shared.add(pos)
+            indices.add(k)
+            selected.append(y)
+            effects=f(y,'effects')
+            require(len(effects)<=1)
+            if len(effects):
+                point=f(effects[0],'effectorPt')
+                require(f(point,'curveId') is f(curve,'curveId'))
+                samples[float(f(point,'totalT').text)]=vector(f(point,'_posOnLocal'))
+        require(len(selected)==len(old) and samples)
+        controls=[model.resolve(n) for n in f(curve,'_curvePoints')]
+        require(len(controls)>=2)
+        owner=f(f(c,'super'),'_owner')
+        for number,cp in enumerate(controls):
+            samples[float(number)]=vector(f(cp,'posOnLocalOfDefaultKeyform'))
+            if owner is not mesh:continue
+            # Preserve the rest position exactly, including anchors outside the mesh.
+            pit=f(cp,'pointInTriangle')
+            idx=[int(f(pit,'ptIndex'+j).text) for j in '123']
+            require(min(idx)>=0 and max(idx)<len(old))
+            weights=[float(f(pit,'weight'+j).text) for j in '123']
+            pt=np.array(weights)@np.asarray(old)[idx]
+            def score(face):
+                w=_barycentric(pt,*[new[k] for k in face])
+                return (max(0.,-min(w)),sum((pt[0]-new[k][0])**2+(pt[1]-new[k][1])**2 for k in face))
+            face=min(tris,key=score)
+            bary=_barycentric(pt,*[new[k] for k in face])
+            require(np.isfinite(bary).all() and max(map(abs,bary))<1e5)
+            for j,k,wt in zip('123',face,bary):
+                stamp(f(pit,'ptIndex'+j),k)
+                stamp(f(pit,'weight'+j),float(wt))
+        # Interpolate the saved curve samples in the controller's own coordinates.
+        # Preserve the original influence profile and inactive zones.
+        ts=np.array(sorted(samples))
+        path=np.array([samples[u] for u in ts])
+        require(np.isfinite(path).all() and np.isfinite(ts).all())
+        delta=np.diff(path,axis=0)
+        denom=np.maximum((delta*delta).sum(1),1e-12)
+        lookup={int(f(f(y,'_point'),'_index').text):y for y in selected}
+        nearest=cKDTree(old).query(new)[1]
+        replacement=[]
+        for k,(pt,near) in enumerate(zip(new,nearest)):
+            y=deepcopy(lookup[near])
+            ref=f(y,'_point')
+            f(ref,'pointUid').text=str(uids[k][0])
+            f(ref,'_index').text=str(k)
+            effects=f(y,'effects')
+            if len(effects):
+                hit=f(effects[0],'effectorPt')
+                u=np.clip(((pt-path[:-1])*delta).sum(1)/denom,0.,1.)
+                foot=path[:-1]+u[:,None]*delta
+                dist=np.linalg.norm(foot-pt,axis=1)
+                m=int(dist.argmin())
+                f(hit,'totalT').text=format(ts[m]+u[m]*(ts[m+1]-ts[m]),'.9g')
+                f(hit,'distance').text=format(dist[m],'.9g')
+                for axis,val in zip('xy',foot[m]):
+                    f(f(hit,'_posOnLocal'),axis).text=format(val,'.9g')
+            replacement.append(y)
+        first=list(targets).index(selected[0])
+        skip=set(selected)
+        changes.append((targets,list(targets)[:first]+replacement+[y for y in list(targets)[first:] if y not in skip]))
+    return changes,shared
+
+
 def check_extensions(model, extensions):
     for ext in extensions:
-        if ext.tag in {'CEditableMeshExtension','CTextureInputExtension',
-                        'CMeshGeneratorExtension','CExtendedInterpolationExtension'}:
-            continue
-        if ext.tag=='CTopologyObserverExtension':
-            observers=model.field(ext,'observers')
-            if observers is not None and len(observers)==0 and observers.get('count')=='0':
-                continue
-        raise ValueError("存在依赖原顶点的控制器或拓扑绑定，保留原网格")
+        if ext.tag not in {'CEditableMeshExtension','CTextureInputExtension','CMeshGeneratorExtension',
+                           'CExtendedInterpolationExtension','CTopologyObserverExtension','CControllerExtension'}:
+            raise ValueError("存在尚不支持的顶点绑定，保留原网格")
+    return path_controllers(model,extensions)
 
 
 def replace_mesh(model, cmd, *, dry_run=False):
@@ -247,7 +362,7 @@ def replace_mesh(model, cmd, *, dry_run=False):
     drawable = field(mesh, "super")
     base = field(drawable, "super")
     extensions = [model.resolve(e) for e in field(base, "_extensions")]
-    check_extensions(model, extensions)
+    controls=check_extensions(model, extensions)
     guid = field(drawable, "guid").get("uuid")
     bound = set()
     for glue in model.root.iter("CGlueSource"):
@@ -311,9 +426,10 @@ def replace_mesh(model, cmd, *, dry_run=False):
     # Collect all mutations before committing. Every unchanged keyform attribute,
     # binding, form GUID, drawable setting and texture link stays on its original node.
     writes = []
+    shared=set()
     def stage(owner, name, rows):
         target = field(owner, name)
-        if target is None or target.get("xs.id") is not None:
+        if target is None or target.get("xs.id") is not None and target not in shared:
             raise ValueError(f"absent or shared native array: {name}")
         flat = [x for row in rows for x in row]
         value = " ".join(format(x, ".9g") if isinstance(x, float) else str(x) for x in flat)
@@ -323,6 +439,7 @@ def replace_mesh(model, cmd, *, dry_run=False):
         raise ValueError("ArtMesh has no keyform")
     _check_morph_links(model, base, forms)
     weights = None
+    poses=[]
     for form in forms:
         original = pairs(form, "positions")
         if len(original) != len(old):
@@ -350,7 +467,7 @@ def replace_mesh(model, cmd, *, dry_run=False):
         if held:
             moved=list(moved)
             for j,index in held.items():moved[j]=original[index]
-        stage(form, "positions", moved)
+        poses.append((form,moved))
     known = dict(zip(old, old_ids))
     next_uid = max(int(edit.get("nextPointUid")), max(i for i, in old_ids) + 1)
     uids = []
@@ -360,6 +477,13 @@ def replace_mesh(model, cmd, *, dry_run=False):
         else:
             uids.append((next_uid,))
             next_uid += 1
+    updates=[]
+    if controls:
+        try:
+            updates,shared=_rebind(model,mesh,controls,old,old_ids,new,tris,uids,forms)
+        except (KeyError,AttributeError,TypeError,IndexError,ArithmeticError) as e:
+            raise ValueError("变形路径数据不完整，已保留原网格") from e
+    for form,moved in poses:stage(form,"positions",moved)
     stage(mesh, "positions", new)
     stage(mesh, "indices", tris)
     stage(mesh, "uvs", uv)
@@ -370,6 +494,12 @@ def replace_mesh(model, cmd, *, dry_run=False):
     stage(edit, "edgePriority", [(30,)] * len(edges))
     if dry_run:
         return
+    for node,value in updates:
+        if 'pathRestore' in cmd:cmd['pathRestore'].append((node,list(node),dict(node.attrib),node.text))
+        if isinstance(value,list):
+            node[:]=value
+            node.set('count',str(len(value)))
+        else:node.text=value
     for target, count, value in writes:
         target.set("count", count)
         target.text = value

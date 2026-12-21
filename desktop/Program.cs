@@ -51,7 +51,7 @@ internal sealed partial class Studio : Form
     private readonly ComboBox filter = Choice("全部图层","待自动布点","已有网格","已勾选","已保护","有剪贴蒙版","蒙版来源","单独参数","统一参数","已预览","已保存","已跳过","手动编辑","可解除保护","已解锁","胶水层","小图层","待保存","对称与镜像","单层对称","镜像配对","低透明度");
     private readonly ActionButton selectFiltered = new("勾选结果", Tone.Link);
     private readonly ActionButton defaults = new("只选待布", Tone.Link);
-    private readonly ActionButton clear = new("清空",Tone.Link);
+    private readonly ActionButton clear = new("取消全部选中图层",Tone.Primary);
     private readonly LayerTree layers = new();
     private readonly Label listNotice = TextLabel("打开工程后显示图层",9.5f,false,Ui.Dim);
     private readonly Label selection = TextLabel("已勾选 0 层",10,true,Ui.Accent);
@@ -65,8 +65,8 @@ internal sealed partial class Studio : Form
     private readonly ActionButton reset = new("重置",Tone.Link);
     private readonly Label[] fields = new[] { "图层类型", "护边排数", "整体密度", "内部密度", "整模点数上限" }
         .Select(s => TextLabel(s,9,false,Ui.Dim)).ToArray();
-    private readonly ComboBox category = Choice("自动识别","面部细节","头发","身体 / 衣物","纯色皮肤","珠宝饰品","细线 / 绳带");
-    private static readonly string[] Types = ["auto","face","hair","body","skin","jewel","stroke"];
+    private readonly ComboBox category = Choice("自动识别","面部细节","头发","身体 / 衣物","纯色皮肤","珠宝饰品","细线 / 绳带","长发");
+    private static readonly string[] Types = ["auto","face","hair","body","skin","jewel","stroke","longHair"];
     private readonly ComboBox rows = Choice("三排","两排");
     private readonly NumericUpDown density=Profile.ByKey("density").Numeric(1), detail=Profile.ByKey("detail").Numeric(1);
     private readonly NumericUpDown limit = Profile.ByKey("limit").Numeric(0);
@@ -129,7 +129,7 @@ internal sealed partial class Studio : Form
         for(int i=0;i<controls.Length;i++) controls[i].AccessibleName=fields[i].Text;
         tips.SetToolTip(selectFiltered,"勾选当前筛选中可编辑的全部图层，保留其他已选项");
         tips.SetToolTip(defaults,"只选未布点的可编辑图层。手动编辑和已经保存过的图层不参与自动布点。");
-        tips.SetToolTip(clear,"取消工程内的全部勾选，包括列表中看不到的图层");
+        tips.SetToolTip(clear,"取消所有图层勾选和待解锁标记，包括筛选外的图层。保留已布点结果。");
         tips.SetToolTip(category,"此类型用于跟随统一设置的图层。单独设置的图层按自己的类型处理。");
         tips.SetToolTip(rows,Profile.ByKey("rows").Hint);
         tips.SetToolTip(density,Profile.ByKey("density").Hint);
@@ -155,6 +155,7 @@ internal sealed partial class Studio : Form
         filter.SelectedIndexChanged += (_,_) => RefreshList();
 
         layers.SelectedIndexChanged += (_,_) => { if(!refreshing) Highlight(); };
+        layers.ProjectLayers = () => all;
         layers.MarkChanged += SelectionChanged;
         selectFiltered.Click += (_,_) => { foreach(Layer item in layers.Items) item.Picked=item.Safe; SelectionChanged(); };
         clear.Click += (_,_) => { foreach(var item in all) item.MarkedForUnlock=item.Picked=false; SelectionChanged(); };
@@ -184,6 +185,7 @@ internal sealed partial class Studio : Form
             if(job==null) { e.Cancel=!ConfirmDiscardManual(); if(e.Cancel)closeRequested=false; return; }
             e.Cancel=true; closeRequested=true; Cancel();
         };
+        FormClosed += (_,_) => SaveLastSettings();
         Shown += async (_,_) => await Startup();
         DpiChanged += (_,_) => BeginInvoke(Arrange);
         Resize += (_,_) => Arrange();
@@ -224,9 +226,10 @@ internal sealed partial class Studio : Form
         filter.SetBounds(D(10),D(67),left-D(117),D(28));
         expand.SetBounds(left-D(103),D(66),D(48),D(27));
         collapse.SetBounds(left-D(55),D(66),D(48),D(27));
-        selectFiltered.SetBounds(D(4),D(95),D(75),D(27));
-        defaults.SetBounds(D(76),D(95),D(95),D(27));
-        clear.SetBounds(left-D(61),D(95),D(54),D(27));
+        int clearLeft=left-D(122),split=clearLeft/2;
+        selectFiltered.SetBounds(0,D(95),split,D(28));
+        defaults.SetBounds(split,D(95),clearLeft-split,D(28));
+        clear.SetBounds(clearLeft,D(94),left-clearLeft-D(5),D(30));
 
         smallLabel.SetBounds(D(10),D(125),left-D(129),D(28));
         smallSize.SetBounds(left-D(113),D(126),D(74),D(26));
@@ -278,7 +281,7 @@ internal sealed partial class Studio : Form
     {
         if(!smoke)
         {
-            RestoreDefaults();
+            ResumeSettings();
             FirstLaunch();
             if(args.Length>0) await LoadProject(args[0]);
             return;

@@ -28,7 +28,7 @@ internal sealed class LayerTree : Control
     private readonly List<Node> rows = [];
     private Node root = new(null, "", "");
     private Node? selected, focus, hover, anchor;
-    private bool previewAnchor;
+    public Func<IReadOnlyList<Layer>>? ProjectLayers { get; set; }
     private int height, wheel;
     private bool filtering;
     private HashSet<string> Open => filtering ? searchExpanded : expanded;
@@ -59,7 +59,7 @@ internal sealed class LayerTree : Control
             if (value is null || !leaves.TryGetValue(value, out var node)) return;
             if (ExpandParents(node)) LayoutRows();
             CenterIfOutside(node);
-            MoveTo(node); anchor=node; previewAnchor=false;
+            MoveTo(node); anchor=node;
         }
     }
 
@@ -70,7 +70,7 @@ internal sealed class LayerTree : Control
                  ControlStyles.Selectable | ControlStyles.StandardDoubleClick, true);
         BackColor = Color.White;
         AccessibleRole = AccessibleRole.Outline;
-        AccessibleName = "工程图层。Ctrl 增减勾选，Shift 连选，Ctrl+Shift 追加范围。左右键折叠或展开文件夹，空格切换勾选，回车预览。";
+        AccessibleName = "工程图层。单击单选，文件夹包含折叠子层。Ctrl 增减勾选，Shift 连选，Ctrl+Shift 追加范围。左右键折叠或展开文件夹，空格切换勾选，回车预览。";
         TabStop = true;
         scroll.ValueChanged += (_,_) => { HoverNode(null); Invalidate(); };
         Controls.Add(scroll);
@@ -132,7 +132,6 @@ internal sealed class LayerTree : Control
         selected = next == null ? null : leaves[next];
         if (selected != null) ExpandParents(selected);
         anchor = focus = selected;
-        previewAnchor=false;
         LayoutRows();
         CenterIfOutside(focus);
     }
@@ -300,7 +299,7 @@ internal sealed class LayerTree : Control
                 it.SymmetryHint,
                 it.PaintSize>=0?$"可见长边 {it.PaintSize} px":"",
                 it.PeakAlpha>=0?$"最高 Alpha {it.PeakAlpha}":"",
-                "Ctrl 增减勾选  ·  Shift 连选  ·  Ctrl+Shift 追加",
+                "单击单选  ·  Ctrl 增减  ·  Shift 连选  ·  Ctrl+Shift 追加",
                 label, IsManual(it) ? "已手动编辑网格，导出时优先使用手动结果" : "",
                 string.IsNullOrWhiteSpace(result) ? "" : "本次操作  "+result,
                 it.Visible ? "" : "原图层已隐藏", it.Clips.Length>0 ? $"使用 {it.Clips.Length} 个剪贴蒙版" : "" };
@@ -310,7 +309,7 @@ internal sealed class LayerTree : Control
         {
             var (picked,safe)=Count(node);
             string scope=filtering ? "仅作用于当前筛选结果" : "包含所有子文件夹";
-            tip.SetToolTip(this,$"{node.Title}\r\n已选 {picked} / 可编辑 {safe}  ·  保护 {node.Members.Count-safe}\r\n{scope}");
+            tip.SetToolTip(this,$"{node.Title}\r\n已选 {picked} / 可编辑 {safe}  ·  保护 {node.Members.Count-safe}\r\n{scope}。单击选中子层，Shift 连选包含折叠子层。箭头展开或收起。");
         }
     }
     protected override void OnMouseMove(MouseEventArgs e)
@@ -330,59 +329,58 @@ internal sealed class LayerTree : Control
             if (node.Layer!=null && node==selected && e.X>=D(33)) Activated?.Invoke();
             return;
         }
+        int arrow=D(36+Math.Min(node.Depth,5)*11);
+        if (node.Layer==null && e.X>=arrow-D(3) && e.X<arrow+D(14))
+        {
+            ToggleFolder(node);
+            return;
+        }
         SelectRow(node,e.X<D(33),ModifierKeys);
     }
+
+    private static IEnumerable<Layer> Targets(Node node)
+        => node.Layer is Layer leaf ? [leaf] : node.Members;
+
+    private static void Mark(Layer item,bool value)
+    {
+        if (item.Safe) item.Picked=value;
+        else if (item.CanUnlock) item.MarkedForUnlock=value;
+    }
+
     private void SelectRow(Node node,bool checkbox,Keys modifiers)
     {
         bool ctrl=modifiers.HasFlag(Keys.Control);
         bool shift=modifiers.HasFlag(Keys.Shift);
-        var start=anchor!=null && rows.Contains(anchor) ? anchor : focus;
+        var start=anchor ?? focus;
+        // If the anchor was collapsed, start from its visible ancestor.
+        while (start!=null && !rows.Contains(start)) start=start.Parent;
+        anchor=shift ? start ?? node : node;
         MoveTo(node);
-        if (shift)
+        if (!shift && (checkbox || (ctrl && node.Layer!=null)))
         {
-            int a=start==null ? -1 : rows.IndexOf(start), b=rows.IndexOf(node);
-            if (a<0) a=b;
-            // A collapsed folder inside a span must not silently add hidden layers.
-            if (node.Layer==null && a==b) { ToggleMark(node); return; }
-
-            if (start!=anchor) anchor=start;
-            previewAnchor=false;
-            int lo=Math.Min(a,b),hi=Math.Max(a,b);
-            if (!rows.Skip(lo).Take(hi-lo+1).Any(r=>r.Layer is {Safe:true} or {CanUnlock:true})) return;
-            for(int j=0;j<rows.Count;j++)
-                if(rows[j].Layer is Layer layer)
-                {
-                    bool inside=j>=lo && j<=hi;
-                    if(ctrl && !inside)continue;
-                    if(layer.Safe)layer.Picked=inside;
-                    else if(layer.CanUnlock)layer.MarkedForUnlock=inside;
-                }
-            HoverNode(null);
-            Invalidate();
-            MarkChanged?.Invoke();
+            if (!ctrl || node.Layer is not {Safe:false,CanUnlock:false}) ToggleMark(node);
             return;
         }
-        bool previousPreview=previewAnchor;
-        bool extend=previewAnchor && ctrl && !checkbox && node!=start &&
-            node.Layer is {Safe:true} && start?.Layer is {Safe:true};
-        anchor=node;
-        previewAnchor=!ctrl && !checkbox && node.Layer!=null;
-        if (extend)
+        if (!ctrl)
         {
-            var visible=rows.Select(r=>r.Layer).OfType<Layer>().Where(x=>x.Safe);
-            // Most new projects start fully checked. A deliberate two-row
-            // gesture can start a fresh selection without clearing a filter.
-            if(visible.All(x=>x.Picked)) foreach(var item in visible) item.Picked=false;
-            start!.Layer!.Picked=true;
+            foreach (var item in ProjectLayers?.Invoke() ?? Items)
+                item.Picked=item.MarkedForUnlock=false;
         }
-        if (checkbox || ctrl)
+        if (shift)
         {
-            if(ctrl && node.Layer is {Safe:false,CanUnlock:false}) return;
-            if(ctrl && node.Layer is {CanUnlock:true,Safe:false} && start!=node && previousPreview
-                && start?.Layer is {CanUnlock:true,Safe:false} first)first.MarkedForUnlock=true;
-            ToggleMark(node);
+            int a=rows.IndexOf(anchor),b=rows.IndexOf(node);
+            // Members includes all matching descendants, even in collapsed branches.
+            for (int i=Math.Min(a,b);i<=Math.Max(a,b);i++)
+                foreach (var item in Targets(rows[i])) Mark(item,true);
         }
-        else if (node.Layer==null) ToggleFolder(node);
+        else
+        {
+            bool add=!ctrl || node.Members.Any(x=>x.Safe ? !x.Picked : x.CanUnlock && !x.MarkedForUnlock);
+            foreach (var item in Targets(node)) Mark(item,add);
+        }
+        HoverNode(null);
+        Invalidate();
+        MarkChanged?.Invoke();
     }
     protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
     protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
@@ -395,12 +393,11 @@ internal sealed class LayerTree : Control
         {
             int step=e.KeyCode==Keys.Up?-1:1;
             for(int j=rows.IndexOf(focus)+step;j>=0&&j<rows.Count;j+=step)
-                if(rows[j].Layer is {Safe:true} or {CanUnlock:true}) { SelectRow(rows[j],false,e.Modifiers);break; }
+                if(rows[j].Layer is null or {Safe:true} or {CanUnlock:true}) { SelectRow(rows[j],false,e.Modifiers);break; }
             e.Handled=true;
             return;
         }
         if (focus is not Node node || e.Modifiers!=Keys.None) { base.OnKeyDown(e); return; }
-        previewAnchor=false;
         int index=rows.IndexOf(node);
         switch(e.KeyCode)
         {
@@ -438,8 +435,7 @@ internal sealed class LayerTree : Control
         {
             var node=rows[i];
             var rect=new Rectangle(0,node.Top-offset,width,node.Height);
-            bool active=node==selected || (node.Layer==null && !Open.Contains(node.Key) &&
-                Current is Layer current && node.Members.Contains(current));
+            bool active=node==focus;
             var fill=active ? Active : node==hover ? Hover : node.Layer==null ? FolderFill :
                 node.Layer.MarkedForUnlock ? PendingFill : node.Layer.Safe && node.Layer.Picked ? Ui.Hex("F0F8F6") : BackColor;
             using var bg=new SolidBrush(fill);

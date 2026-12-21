@@ -92,6 +92,11 @@ def _cache(project,folder):
     doc=getattr(project,'_doc',None)
     if doc is None:return None
     stamp=hashlib.sha256(doc.data).hexdigest()
+    threshold=getattr(project,'clip_threshold',0)
+    shared=[rec for rec in project._records.values() if rec.get('shared')]
+    if any(rec.get('clipThreshold',threshold)!=threshold for rec in shared):return None
+    if threshold and shared:
+        stamp+='-alpha'+str(threshold)
     return Path(folder)/('symmetry-v4-'+stamp+'.json')
 
 class Scan:
@@ -325,7 +330,7 @@ def generate(project,lookup,plan,k,im,opts):
         info=_group([lookup[k]],{k:desc}).get(k)
     m,s=weave.build(im,lookup[k]['path'],opts,affine)
     if rec.get('cutout'):
-        m,extra=weave.refine_cutout(im,project.original(k),m,affine)
+        m,extra=weave.refine_cutout(im,project.original(k),m,affine,rec.get('gluePins',()))
         s.update(extra)
         s['type']+=' · 保留裁切'
     elif info:

@@ -152,12 +152,18 @@ def run(job,folder):
     changes={}; stats=[]; new=old
     limit=job['profile']['params']['limit']
     if limit==-1:limit=len(lookup)*100
-    from meshpolicy import active_image,canvas_factor
+    from meshpolicy import active_image,cutoff_value,layer_options as canvas_layout
     from overview import canvas_size
     params=job['profile']['params']
     threshold=params['minLayerSize']
+    # Decide whether a shared image is really cropped at this job's Alpha.
+    # Previously saved/manual layers can carry a different Alpha setting.
+    p.clip_threshold=0 if action=='edit' and job.get('editOriginal') else params['alphaThreshold']
+    for key in ids:
+        if key in edits and action!='edit' and isinstance(edits[key],dict):
+            p._records[key]['clipThreshold']=cutoff_value(edits[key].get('alphaThreshold',0))
     strength=params['canvasAdapt']
-    canvas=canvas_size(p) if strength or params['sizeContrast'] else None
+    canvas=canvas_size(p)
     import linked_mesh
     # Process the outline first even when the Parts palette lists the skin above it.
     ids.sort(key=lambda key: linked_mesh.is_skin(lookup[key]['path']))
@@ -201,8 +207,9 @@ def run(job,folder):
                 # Both copies use the same reference scale even when one
                 # source transform has a different magnification.
                 anchor=plan.get(k,{}).get('leader',k)
-                scale=canvas_factor(im,p._records[anchor]['affine'],canvas,strength,params['sizeContrast'])
-                args=dict(settings.get(k,common),densityScale=scale,alphaThreshold=cutoff)
+                layout=canvas_layout(im,p._records[anchor]['affine'],canvas,strength,params['sizeContrast'])
+                scale=layout['densityScale']
+                args=dict(settings.get(k,common),alphaThreshold=cutoff,**layout)
                 m,s=linked_mesh.generate(p,lookup,plan,k,im,args,canvas)
             s.update(alphaThreshold=cutoff,densityScale=round(scale,5))
             if (item.get('canUnlock') or p._records[k].get('cutout')) and action!='edit':

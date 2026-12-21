@@ -294,6 +294,8 @@ class Project:
         if morph is not None and len(morph):
             reasons.append("混合形状")
         edit = _editor(doc, base)
+        if check_extensions(doc,[doc.resolve(e) for e in f(base,'_extensions')]):
+            reasons.append('变形路径，重布时重新绑定')
         if glued:
             entry["gluePins"]=_glue_pins(doc,entry["guid"],edit)
             reasons.insert(0,"已绑定胶水，确认后保留连接点重布")
@@ -382,7 +384,10 @@ class Project:
             alpha = np.asarray(im.getchannel("A"))
             cov, _ = raster(entry["xy"], entry["faces"], alpha)
             outside = (cov==0) & (alpha>0)
-            if np.any(outside):
+            # A prior Alpha pass may have ignored only faint pixels. They
+            # do not turn this layer into a cropped piece on the next pass.
+            cutoff=entry.get('clipThreshold',getattr(self,'clip_threshold',0))
+            if np.any(outside & (alpha>cutoff)):
                 entry["cutout"] = True
                 im.putalpha(Image.fromarray(np.where(outside,0,alpha).astype("uint8")))
                 data = b""  # overview must use this layer's masked bitmap
@@ -415,6 +420,7 @@ class Project:
         doc = self._doc
         expected = {}
         restore = []
+        path_restore=[]
         try:
             for key, (xy, faces) in changes.items():
                 entry = self._records[key]
@@ -424,15 +430,22 @@ class Project:
                              doc.field(mesh, "uvs"), *(doc.field(form, "positions") for form in forms)]:
                     restore.append((node, dict(node.attrib), node.text))
                 try:
+                    cmd["pathRestore"]=path_restore
                     replace_mesh(doc, cmd)
                 except ValueError as exc:
                     raise ValueError(f"{key} 网格未通过检查。{exc}") from exc
                 expected[entry["guid"]] = (_digest(mesh), _digest(edit), tuple(map(_digest, forms)))
+            def path_hash(model,guid):
+                f=model.field
+                base=f(f(model.by_guid[guid],'super'),'super')
+                return tuple(_digest(c) for c in check_extensions(model,[model.resolve(e) for e in f(base,'_extensions')]))
+            saved_paths={guid:path_hash(doc,guid) for guid in expected}
             def verify(saved):
                 for guid, pair in expected.items():
                     mesh = saved.by_guid[guid]
                     base = saved.field(saved.field(mesh, "super"), "super")
                     edit = _editor(saved, base)
+                    _fail(saved_paths[guid]==path_hash(saved,guid), "变形路径保存后读回不一致")
                     forms = mesh_forms(saved, mesh)
                     _fail((_digest(mesh), _digest(edit), tuple(map(_digest, forms))) == pair, "保存后读回校验失败")
                 _fail(doc.by_guid.keys() == saved.by_guid.keys(), "保存后对象集合有变化")
@@ -441,6 +454,10 @@ class Project:
             doc.publish(dest, verify)
         finally:
             # A failed save or a second pass always starts from the source.
+            for node,children,attrs,text in reversed(path_restore):
+                node[:]=children
+                node.attrib=attrs
+                node.text=text
             for node, attrs, text in reversed(restore):
                 node.attrib = attrs
                 node.text = text

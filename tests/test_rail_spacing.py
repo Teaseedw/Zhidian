@@ -22,6 +22,31 @@ class RailSpacing(unittest.TestCase):
         inkrail.check_rails(mesh,pixels[:,:,3])
         return mesh
 
+    def test_two_row_bend_pairs_each_fitted_chord_with_a_distinct_apex(self):
+        # The rim gained a point in the bend after the outer row was sampled.
+        # The intervening triangles used to share the same outer vertex.
+        q=np.array([[10,43],[39,57],[60,79],[30,31],[47,38],[61,52]],float)
+        t=np.array([[1,0,3],[1,3,4],[1,4,5],[1,5,2]],np.int32)
+        e=np.array([[0,1],[1,2],[3,4],[4,5]],np.int32)
+        c=np.array(['outer','outer','rim','rim'])
+        alpha=np.full((86,80),255,np.uint8)
+        out,faces,edges,tags=paintmesh._pair_outer_bends((q,t,e,c),alpha)
+        self.assertEqual(len(out),7)
+        np.testing.assert_array_equal(out[3:6],q[3:6])
+        self.assertTrue((paintmesh.orient(out,faces)>0).all())
+        tips=[]
+        for i,j in edges[tags=='rim']:
+            k,=[v for face in faces if i in face and j in face for v in face if v not in (i,j)]
+            tips.append(k)
+            base=out[j]-out[i]
+            self.assertAlmostEqual(np.dot(out[k]-out[i],base)/np.dot(base,base),.5,delta=.02)
+        self.assertNotEqual(*tips)
+        self.assertIn(tuple(sorted(tips)),{tuple(sorted(edge)) for edge in edges[tags=='outer']})
+        self.assertIn(set(tips)|{4},[set(face) for face in faces])
+        # An empty new triangle is never a valid way to meet the count.
+        empty=np.zeros_like(alpha)
+        self.assertEqual(len(paintmesh._pair_outer_bends((q,t,e,c),empty)[0]),len(q))
+
     def test_local_fade_does_not_cut_across_strand(self):
         y,x=np.mgrid[:270,:90]
         mid=44.+9*np.sin(y/64.)
@@ -38,6 +63,36 @@ class RailSpacing(unittest.TestCase):
             dx=low[:,0]-44.-9*np.sin((low[:,1]-.5)/64.)
             self.assertTrue((np.abs(dx)>14.).all())
             self.assertTrue((np.abs(dx)<17.8).all())
+
+    def test_sparse_hair_contact_avoids_a_pileup_on_a_small_ink_bump(self):
+        # A shallow change in ink width can trigger several subdivisions
+        # between midpoint anchors even on a smooth opaque bend.
+        x=np.arange(20.,361.)
+        y=40.+.00075*(x-190)**2-2*np.exp(-((x-181)/6)**2)
+        path=np.vstack((np.column_stack((x,y)),[360.,212.],[20.,212.],[x[0],y[0]]))
+        arc=paintmesh._arc(path)
+        anchors=arc[np.r_[np.arange(0,len(x),34),len(x),len(x)+1]]
+        alpha=np.zeros((240,384),np.uint8)
+        alpha[33:219,12:369]=255
+        q=inkrail.chord_stations(path,arc,anchors,alpha.astype(float),.68,
+                                 pitch=40.,alpha=alpha,aligned=True,balance_hair=True)
+        zone=q[(q[:,0]>68)&(q[:,0]<305)&(q[:,1]<70)]
+        self.assertGreaterEqual(len(zone),6)
+        self.assertGreater(np.diff(zone[:,0]).min(),20.)
+        self.assertFalse(inkrail.spill(alpha,q,np.roll(q,-1,0)).any())
+
+    def test_sparse_hair_contact_keeps_a_real_transparent_notch(self):
+        # Even a tiny notch is a hard constraint when the chord would
+        # cross an empty pixel. It may not be removed to improve spacing.
+        curve=np.array([[20.,40.5],[70.,40.5],[89.,40.5],[90.,41.7],[91.,41.7],
+                        [92.,40.5],[110.,40.5],[155.,40.5],[155.,124.],[20.,124.],[20.,40.5]])
+        arc=paintmesh._arc(curve)
+        alpha=np.full((144,172),255,np.uint8)
+        alpha[:41,90]=0
+        q=inkrail.chord_stations(curve,arc,arc[[0,1,6,7,8,9]],alpha.astype(float),.68,
+                                 pitch=40.,alpha=alpha,aligned=True,balance_hair=True)
+        self.assertFalse(inkrail.spill(alpha,q,np.roll(q,-1,0)).any())
+        self.assertTrue(np.any((q[:,0]>70)&(q[:,0]<110)&(q[:,1]>41)))
 
     def test_weak_wash_stays_near_outline(self):
         y,x=np.mgrid[:216,:72]

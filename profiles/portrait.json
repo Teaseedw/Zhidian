@@ -25,6 +25,9 @@
     },
     "stroke": {
       "strokeSpacing": 0.95
+    },
+    "longHair": {
+      "guideSensitivity": 1.15
     }
   },
   "caseLibrary": "portrait-demo-v1"

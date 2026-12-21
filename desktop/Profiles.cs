@@ -90,7 +90,7 @@ internal sealed class Profile
     public string? CaseLibrary { get; set; }
     [JsonIgnore] public static readonly Dictionary<string,string> Categories = new() {
         {"normal","普通图层"},{"face","面部细节"},{"hair","头发"},{"body","身体 / 衣物"},
-        {"skin","纯色皮肤"},{"jewel","珠宝饰品"},{"stroke","细线 / 绳带"}
+        {"skin","纯色皮肤"},{"jewel","珠宝饰品"},{"stroke","细线 / 绳带"},{"longHair","长发"}
     };
     public static string Folder => Path.Combine(AppContext.BaseDirectory,"profiles");
     public static Setting[] Definitions { get; private set; }=[];
@@ -155,7 +155,12 @@ internal sealed class Profile
     public static Profile Read(string path)
     {
         if(new FileInfo(path).Length>1024*1024) throw new InvalidDataException("请选择小于 1 MB 的 JSON 配置。");
-        using var doc=JsonDocument.Parse(File.ReadAllText(path),new JsonDocumentOptions { MaxDepth=12 });
+        return Parse(File.ReadAllText(path));
+    }
+    internal string AsJson()=>JsonSerializer.Serialize(this,Format);
+    internal static Profile Parse(string text)
+    {
+        using var doc=JsonDocument.Parse(text,new JsonDocumentOptions { MaxDepth=12 });
         var profile=Factory();
         Dictionary<string,JsonElement> Fields(JsonElement obj,string title)
         {
@@ -213,7 +218,7 @@ internal sealed class Profile
         if(new[]{"parameters.json","default.json","profile.schema.json","portrait.json","chazi.json"}.Any(name=>
                 StringComparer.OrdinalIgnoreCase.Equals(Path.GetFullPath(path),Path.Combine(Folder,name))))
             throw new InvalidDataException("请选择新的文件名，保留内置配置。");
-        File.WriteAllText(path,JsonSerializer.Serialize(this,Format),new UTF8Encoding(false));
+        File.WriteAllText(path,AsJson(),new UTF8Encoding(false));
     }
 }
 

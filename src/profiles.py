@@ -12,7 +12,7 @@ from pathlib import Path
 VERSION = 1
 CATEGORIES = {
     'normal': '普通部件', 'hair': '头发', 'jewel': '饰品', 'face': '面部细节',
-    'body': '身体与衣物', 'skin': '大块底色', 'stroke': '细线'
+    'body': '身体与衣物', 'skin': '大块底色', 'stroke': '细线', 'longHair': '长发'
 }
 PROFILE_DIR = ((Path(sys.executable) if getattr(sys, 'frozen', False)
                 else Path(__file__)).resolve().parent.parent / 'profiles')

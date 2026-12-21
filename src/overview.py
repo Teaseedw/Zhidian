@@ -180,6 +180,182 @@ def _render(roots,project,size,scale):
     return merged
 
 
+class _ModelPreview:
+    """Composite only ArtMeshes in the current part tree, across PSD revisions."""
+    def __init__(self,project,size,scale):
+        from document import _raw_masks
+        doc=project._doc
+        f=doc.field
+        self.scale=scale
+        self.size=size
+        self.masks=_raw_masks(doc)
+        self.tiles={}
+        self.hidden={_attr(f(part,'guid'),'uuid') for part in doc.root.iter('CPartSource')
+                     if _text(f(f(part,'super'),'isVisible'))=='false'}
+        self.f=f
+
+        self.doc=doc
+        self.forms={}
+        self.grids={}
+        self.missed=0
+        self.defaults={f(n,'guid'):float(_text(f(n,'defaultValue')) or 0)
+                       for n in doc.root.iter('CParameterSource') if len(n)}
+
+    def form(self,mesh):
+        if mesh in self.forms:return self.forms[mesh]
+        f=self.f
+        grid=f(f(f(mesh,'super'),'super'),'keyformGridSource')
+        keys=f(grid,'keyformsOnGrid')
+        def score(node):
+            cost=0.
+            for pair in f(f(node,'accessKey'),'_keyOnParameterList'):
+                bind=f(pair,'binding')
+                value=self.defaults.get(f(bind,'parameterGuid'),0.)
+                vals=f(bind,'keys')
+                actual=float(vals[_number(self.doc,pair,'keyIndex')].text)
+                cost+=abs(actual-value)/max(.000001,float(vals[-1].text)-float(vals[0].text))
+            return cost
+        guid=f(min(keys,key=score),'keyformGuid') if keys is not None and len(keys) else None
+        forms=[self.doc.resolve(n) for n in f(mesh,'keyforms')]
+        form=next((k for k in forms if f(f(f(k,'super'),'super'),'guid') is guid),forms[0])
+        self.forms[mesh]=form
+        return form
+
+    def pose(self,entry):
+        f=self.f
+        mesh=entry['mesh']
+        form=self.form(mesh)
+        q=_read(f(form,'positions'))
+        opacity=float(_text(f(f(form,'super'),'opacity')) or 1)
+        carry=None
+        seen=set()
+        while True:
+            guid=_attr(f(f(mesh,'super'),'targetDeformerGuid'),'uuid')
+            if guid not in self.doc.by_guid:break
+            if guid in seen:raise ValueError('循环变形器')
+            seen.add(guid)
+            mesh=self.doc.by_guid[guid]
+            k=self.form(mesh)
+            opacity*=float(_text(f(f(k,'super'),'opacity')) or 1)
+            if mesh.tag=='CWarpDeformerSource':
+                cols,rows=(_number(self.doc,mesh,n) for n in ('col','row'))
+                if min(cols,rows)<1:raise ValueError('变形器尺寸无效')
+                if mesh not in self.grids:
+                    self.grids[mesh]=_read(f(k,'positions')).reshape(rows+1,cols+1,2)
+                grid=self.grids[mesh]
+                uv=q*[cols,rows]
+                ij=np.clip(np.floor(uv),0,[cols-1,rows-1]).astype(int)
+                x,y=ij.T
+                a,b=(uv-ij).T[:,:,None]
+                q=(1-b)*((1-a)*grid[y,x]+a*grid[y,x+1])+b*((1-a)*grid[y+1,x]+a*grid[y+1,x+1])
+            elif mesh.tag=='CRotationDeformerSource':
+                if carry is not None:
+                    q=q+carry
+                    carry=None
+                theta=np.deg2rad(float(k.get('angle'))+float(_text(f(mesh,'baseAngle')) or 0))
+                c,s=np.cos(theta),np.sin(theta)
+                signs=[-1 if k.get('isReflect'+v)=='true' else 1 for v in 'XY']
+                carry=(q*signs)@np.array([[c,s],[-s,c]])*float(k.get('scale'))
+                q=np.array([[float(k.get('originX')),float(k.get('originY'))]])
+            else:raise ValueError('未知变形器')
+        if carry is not None:q=q+carry
+        if q.shape!=entry['xy'].shape or not np.isfinite(q).all() or abs(q).max()>1e7:raise ValueError('定位无效')
+        return q,opacity
+
+    def project(self,entry,im,q):
+        # Rasterize in preview coordinates only. Source positions for editing stay untouched.
+        q=q*self.scale
+        lo=np.floor(q.min(0)).astype(int)
+        w,h=np.maximum(1,np.ceil(q.max(0)).astype(int)-lo)
+        if max(w,h)>2*max(self.size) or w*h>6000000:raise ValueError('超出定位范围')
+        from scipy.ndimage import map_coordinates
+        factor=min(1.,max(self.scale*1.5,w/im.width,h/im.height))
+        thumb=im if factor==1. else im.resize((max(1,round(im.width*factor)),max(1,round(im.height*factor))),Image.Resampling.LANCZOS,reducing_gap=2)
+        uv=entry['xy']*(np.array(thumb.size)/im.size)-.5
+        tile=np.zeros((h,w,4),np.uint8)
+        coords=np.full((h,w,2),-2.,np.float32)
+        triangles=entry['faces']
+        pts=q[triangles]-lo
+        start=np.floor(pts.min(axis=1)).astype(int)
+        span=np.ceil(pts.max(axis=1)).astype(int)-start
+        sizes=span.prod(axis=1)
+        # Batch the small triangles, bounding temporary memory on large meshes.
+        ends=np.cumsum(sizes)
+        first=0
+        while first<len(pts):
+            last=max(first+1,np.searchsorted(ends,(ends[first-1] if first else 0)+180000,side='right'))
+            ids=np.repeat(np.arange(first,last),sizes[first:last])
+            first=last
+            if not len(ids):continue
+            offsets=np.arange(len(ids))-ends[ids]+sizes[ids]+ends[ids[-1]]-len(ids)
+            yy,xx=np.divmod(offsets,span[ids,0])
+            xx+=start[ids,0]
+            yy+=start[ids,1]
+            a,b,c=pts[ids].transpose(1,2,0)
+            bx,by=b-a
+            cx,cy=c-a
+            dx,dy=xx+.5-a[0],yy+.5-a[1]
+            det=bx*cy-by*cx
+            det[abs(det)<1e-9]=np.nan
+            v=(dx*cy-dy*cx)/det
+            z=(bx*dy-by*dx)/det
+            ok=(v>=-1e-6)&(z>=-1e-6)&(v+z<=1.000001)
+            aa,bb,cc=uv[triangles[ids[ok]]].transpose(1,0,2)
+            coords[yy[ok],xx[ok]]=aa+(bb-aa)*v[ok,None]+(cc-aa)*z[ok,None]
+        pixels=np.asarray(thumb)
+        for k in range(4):
+            tile[:,:,k]=map_coordinates(pixels[:,:,k],[coords[:,:,1],coords[:,:,0]],order=1,mode='grid-constant')
+        return int(lo[0]),int(lo[1]),Image.fromarray(tile)
+
+    def add(self,row,entry,im,bounds):
+        f=self.f
+        mesh=entry['mesh']
+        visible=(_text(f(f(f(mesh,'super'),'super'),'isVisible'))!='false'
+                 and self.hidden.isdisjoint(row['folderIds']))
+        row['visible']=visible
+        try:
+            q,opacity=self.pose(entry)
+            order=int(_text(f(f(self.form(mesh),'super'),'drawOrder')) or 500)
+            a,b,tile=self.project(entry,im,q)
+            box=tile.getbbox()
+            if box:
+                x,y,r,l=box
+                a+=x;b+=y
+                tile=tile.crop(box)
+                row['bounds']=[round(v/self.scale) for v in (a,b,tile.width,tile.height)]
+                row['approximate']=True
+        except (ValueError,TypeError,AttributeError,KeyError,IndexError,ArithmeticError,np.linalg.LinAlgError):
+            self.missed+=1
+            x,y,w,h=bounds
+            a,b=round(x*self.scale),round(y*self.scale)
+            dims=(max(1,round(w*self.scale)),max(1,round(h*self.scale)))
+            if max(dims)>max(self.size)*4:return
+            tile=im.resize(dims,Image.Resampling.LANCZOS,reducing_gap=2)
+            opacity,order=1.,500
+        if opacity<1:tile.putalpha(tile.getchannel('A').point(lambda v:v*opacity))
+        self.tiles[row['guid']]=(order,visible,a,b,tile)
+        return tile
+
+    def render(self):
+        out=Image.new('RGBA',self.size)
+        for key in sorted(reversed(self.tiles),key=lambda k:self.tiles[k][0]):
+            order,visible,x,y,tile=self.tiles[key]
+            if not visible:continue
+            links,invert=self.masks[key]
+            if links:
+                mask=Image.new('L',tile.size)
+                for ref in links:
+                    if ref not in self.tiles:continue
+                    _,_,a,b,source=self.tiles[ref]
+                    m=source.getchannel('A').crop((x-a,y-b,x-a+tile.width,y-b+tile.height))
+                    mask=ImageChops.screen(mask,m)
+                if invert:mask=ImageChops.invert(mask)
+                tile=tile.copy()
+                tile.putalpha(ImageChops.multiply(tile.getchannel('A'),mask))
+            out.alpha_composite(tile,(x,y))
+        return out
+
+
 def _fallback_bounds(project,entry):
     affine=entry.get('affine')
     if affine is not None:
@@ -201,7 +377,8 @@ def build_overview(project,folder,progress):
     length=len(project.items)
     progress(0,length+2,'正在生成整幅立绘')
     merged=None
-    if roots:
+    active=_ModelPreview(project,dims,scale) if len(roots)!=1 or len(known)<length else None
+    if roots and active is None:
         note='原始图层合成预览'
         try:
             merged=_render(roots,project,dims,scale)
@@ -235,9 +412,10 @@ def build_overview(project,folder,progress):
             row['peakAlpha']=im.getchannel('A').getextrema()[1]
             mirror_scan.add(row,entry,im)
             stencil=locator/f'{i:05d}.png'
-            if key in known and _highlight(im,stencil):
+            projected=active.add(row,entry,im,bounds) if active else None
+            if (projected is not None or key in known) and _highlight(projected if projected is not None and projected.getbbox() else im,stencil):
                 row['highlight']=str(stencil)
-            if fallback and visible:
+            if fallback and active is None and visible:
                 x,y,w,h=[round(v*scale) for v in bounds]
                 if min(w,h)>0 and max(w,h)<max(dims)*4:
                     merged.alpha_composite(im.resize((w,h)),(x,y))
@@ -250,6 +428,10 @@ def build_overview(project,folder,progress):
             row['original']=originals[resource]
         except (ValueError,KeyError,IndexError,OSError,Image.DecompressionBombError):
             continue
+    if active:
+        merged=active.render()
+        unknown=active.missed
+        note='工程图层合成 · 默认姿态估算'
     mirror_scan.finish(project,folder)
     if unknown:note+=f' · {unknown} 层为估算位置'
     output=folder/'figure.png'

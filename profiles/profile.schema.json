@@ -40,6 +40,7 @@
           "x-appliesTo": [
             "normal",
             "hair",
+            "longHair",
             "jewel",
             "face",
             "body",
@@ -60,6 +61,7 @@
           "x-appliesTo": [
             "normal",
             "hair",
+            "longHair",
             "jewel",
             "face",
             "body",
@@ -79,6 +81,7 @@
           "x-appliesTo": [
             "normal",
             "hair",
+            "longHair",
             "jewel",
             "face",
             "body",
@@ -99,6 +102,7 @@
           "x-appliesTo": [
             "normal",
             "hair",
+            "longHair",
             "jewel",
             "face",
             "body",
@@ -118,6 +122,7 @@
           "x-appliesTo": [
             "normal",
             "hair",
+            "longHair",
             "jewel",
             "face",
             "body",
@@ -137,6 +142,7 @@
           "x-appliesTo": [
             "normal",
             "hair",
+            "longHair",
             "jewel",
             "face",
             "body",
@@ -156,6 +162,7 @@
           "x-appliesTo": [
             "normal",
             "hair",
+            "longHair",
             "jewel",
             "face",
             "body",
@@ -176,6 +183,7 @@
           "x-appliesTo": [
             "normal",
             "hair",
+            "longHair",
             "jewel",
             "face",
             "body",
@@ -196,6 +204,7 @@
           "x-appliesTo": [
             "normal",
             "hair",
+            "longHair",
             "jewel",
             "face",
             "body",
@@ -216,6 +225,7 @@
           "x-appliesTo": [
             "normal",
             "hair",
+            "longHair",
             "jewel",
             "face",
             "body",
@@ -235,6 +245,7 @@
           "x-appliesTo": [
             "normal",
             "hair",
+            "longHair",
             "jewel",
             "face",
             "body",
@@ -254,6 +265,7 @@
           "x-appliesTo": [
             "normal",
             "hair",
+            "longHair",
             "jewel",
             "face",
             "body",
@@ -273,6 +285,7 @@
           "x-appliesTo": [
             "normal",
             "hair",
+            "longHair",
             "jewel",
             "face",
             "body",
@@ -292,6 +305,7 @@
           "x-appliesTo": [
             "normal",
             "hair",
+            "longHair",
             "jewel",
             "face",
             "body",
@@ -339,6 +353,7 @@
           "x-appliesTo": [
             "normal",
             "hair",
+            "longHair",
             "jewel",
             "face",
             "body",
@@ -359,6 +374,7 @@
           "x-appliesTo": [
             "normal",
             "hair",
+            "longHair",
             "jewel",
             "face",
             "body",
@@ -379,6 +395,7 @@
           "x-appliesTo": [
             "normal",
             "hair",
+            "longHair",
             "jewel",
             "face",
             "body",
@@ -389,7 +406,7 @@
         },
         "sizeContrast": {
           "title": "大小区分度",
-          "description": "按图层在画布上的实际面积调整。0 不区分，1 为默认。越大，大块越疏，小块越密。",
+          "description": "0 不区分，1 为默认。调高后，大块内部更疏，小块更密。大块的护边点距和排距保持原设置。",
           "type": "number",
           "minimum": 0,
           "maximum": 3,
@@ -399,6 +416,7 @@
           "x-appliesTo": [
             "normal",
             "hair",
+            "longHair",
             "jewel",
             "face",
             "body",
@@ -419,6 +437,7 @@
           "x-appliesTo": [
             "normal",
             "hair",
+            "longHair",
             "jewel",
             "face",
             "body",
@@ -460,6 +479,10 @@
         "stroke": {
           "$ref": "#/$defs/strokeOverride",
           "title": "细线"
+        },
+        "longHair": {
+          "$ref": "#/$defs/normalOverride",
+          "title": "长发"
         }
       }
     }
