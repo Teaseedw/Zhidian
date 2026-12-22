@@ -103,5 +103,8 @@ class Policy(unittest.TestCase):
         data=manual.pack(m,clean.size,12)
         self.assertEqual(data['alphaThreshold'],12)
         _,s=manual.validate(data,clean,None)
-        self.assertEqual(s['empty'],0)
-        with self.assertRaises(ValueError):manual.validate(data,self.im,None)
+        self.assertEqual((s['empty'],s['lost']),(0,0))
+        _,unfiltered=manual.validate(data,self.im,None)
+        self.assertGreater(unfiltered['lost'],0)
+        with self.assertRaisesRegex(ValueError,'未覆盖'):
+            manual.validate(data,self.im,None,allow_partial=False)

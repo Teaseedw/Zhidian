@@ -52,6 +52,7 @@ internal sealed partial class Studio : Form
     private readonly ActionButton selectFiltered = new("勾选结果", Tone.Link);
     private readonly ActionButton defaults = new("只选待布", Tone.Link);
     private readonly ActionButton clear = new("取消全部选中图层",Tone.Primary);
+    private readonly LayerSelectAll selectAll = new();
     private readonly LayerTree layers = new();
     private readonly Label listNotice = TextLabel("打开工程后显示图层",9.5f,false,Ui.Dim);
     private readonly Label selection = TextLabel("已勾选 0 层",10,true,Ui.Accent);
@@ -114,7 +115,7 @@ internal sealed partial class Studio : Form
         KeyPreview=true;
         Controls.AddRange([header,sidebar,center,setup,footer,locatorPanel]);
         header.Controls.AddRange([logo,title,purpose,file,open]);
-        sidebar.Controls.AddRange([layersTitle,layersInfo,searchLabel,search,expand,collapse,filter,selectFiltered,defaults,clear,layers,listNotice]);
+        sidebar.Controls.AddRange([layersTitle,layersInfo,searchLabel,search,expand,collapse,filter,selectFiltered,defaults,clear,selectAll,layers,listNotice]);
         center.Controls.AddRange([previewTitle,zoomOut,zoomLevel,zoomIn,fit,canvas]);
         setup.Controls.AddRange([setupTitle,scope,reset,category,rows,density,detail,limit]);
         setup.Controls.AddRange(fields);
@@ -127,6 +128,7 @@ internal sealed partial class Studio : Form
         file.TextAlign=ContentAlignment.MiddleRight;
         var controls=Settings();
         for(int i=0;i<controls.Length;i++) controls[i].AccessibleName=fields[i].Text;
+        tips.SetToolTip(selectAll,"勾选或取消勾选当前列表的全部可编辑图层，包括收起的子层。保留筛选外的勾选和待解锁标记。");
         tips.SetToolTip(selectFiltered,"勾选当前筛选中可编辑的全部图层，保留其他已选项");
         tips.SetToolTip(defaults,"只选未布点的可编辑图层。手动编辑和已经保存过的图层不参与自动布点。");
         tips.SetToolTip(clear,"取消所有图层勾选和待解锁标记，包括筛选外的图层。保留已布点结果。");
@@ -135,8 +137,7 @@ internal sealed partial class Studio : Form
         tips.SetToolTip(density,Profile.ByKey("density").Hint);
         tips.SetToolTip(detail,Profile.ByKey("detail").Hint);
         tips.SetToolTip(limit,Profile.ByKey("limit").Hint);
-        tips.SetToolTip(preview,"当前高亮图层的原画、原网格与新网格对照。无需勾选。");
-        tips.SetToolTip(fit,"双击图像可恢复适配。滚轮缩放，按住左键平移。");
+        tips.SetToolTip(preview,"对比原画、原网格与新网格。图层列表或画布中按 ↑ / ↓ 切换预览图层，保留勾选。");
         tips.SetToolTip(zoomIn,"放大"); tips.SetToolTip(zoomOut,"缩小");
         open.Click += async (_,_) => await Browse();
         canvas.Click += async (_,_) => { if (canvas.OpenHint && job==null) await Browse(); };
@@ -157,7 +158,8 @@ internal sealed partial class Studio : Form
         layers.SelectedIndexChanged += (_,_) => { if(!refreshing) Highlight(); };
         layers.ProjectLayers = () => all;
         layers.MarkChanged += SelectionChanged;
-        selectFiltered.Click += (_,_) => { foreach(Layer item in layers.Items) item.Picked=item.Safe; SelectionChanged(); };
+        selectFiltered.Click += (_,_) => layers.SetFilteredMarks(true);
+        selectAll.Click += (_,_) => layers.SetFilteredMarks(selectAll.CheckState!=CheckState.Checked);
         clear.Click += (_,_) => { foreach(var item in all) item.MarkedForUnlock=item.Picked=false; SelectionChanged(); };
         defaults.Click += (_,_) => { foreach(var item in all) {item.MarkedForUnlock=false;item.Picked=Pending(item);} SelectionChanged(); };
         ConnectDesktop();
@@ -166,19 +168,35 @@ internal sealed partial class Studio : Form
         reset.Click += (_,_) => RestoreDefaults();
         category.SelectedIndexChanged += (_,_) => ChangedSettings();
         rows.SelectedIndexChanged += (_,_) => ChangedSettings();
-        density.ValueChanged += (_,_) => ChangedSettings();
-        detail.ValueChanged += (_,_) => ChangedSettings();
-        limit.ValueChanged += (_,_) => ChangedSettings();
+        ConnectParameterPreview();
         canvas.ZoomChanged += UpdateZoom;
         zoomIn.Click += (_,_) => canvas.Zoom(1.3f);
         zoomOut.Click += (_,_) => canvas.Zoom(1/1.3f);
         fit.Click += (_,_) => canvas.ResetZoom();
-        KeyDown += (_,e) => { if(e.KeyCode==Keys.Escape&&job!=null)Cancel(); };
+        KeyDown += (_,e) =>
+        {
+            if(e.KeyData is (Keys.Up or Keys.Down)&&meshEditor==null&&(canvas.Focused||layers.Focused))
+            {
+                e.SuppressKeyPress=true;
+                if(job==null&&!canvas.Capture&&!layers.Capture)
+                    PreviewAdjacent(e.KeyData==Keys.Up?-1:1);
+                return;
+            }
+            if(e.KeyCode!=Keys.Escape)return;
+            if(job!=null)Cancel();
+            else if(previewDelay.Enabled||automaticPreview!=null)
+            {
+                CancelParameterPreview();
+                Inform("已取消自动预览，可按 F5 重新生成。");
+            }
+        };
+        KeyUp+=(_,e)=>{if(e.KeyCode==Keys.Space)meshEditor?.ReleaseOriginal();};
+        Deactivate+=(_,_)=>{meshEditor?.ReleaseOriginal();canvas.Peek(false);};
         if (!smoke)
         {
             AllowDrop=true;
-            DragEnter += (_,e) => e.Effect=job==null && Dropped(e)!=null ? DragDropEffects.Copy : DragDropEffects.None;
-            DragDrop += async (_,e) => { if(job==null && Dropped(e) is string path) await LoadProject(path); };
+            DragEnter += (_,e) => e.Effect=job==null && meshEditor==null && Dropped(e)!=null ? DragDropEffects.Copy : DragDropEffects.None;
+            DragDrop += async (_,e) => { if(job==null && meshEditor==null && Dropped(e) is string path) await LoadProject(path); };
         }
         FormClosing += (_,e) =>
         {
@@ -207,9 +225,16 @@ internal sealed partial class Studio : Form
         int left=D(narrow?255:w<D(1300)?280:310);
         int locatorWidth=D(narrow?217:w<D(1300)?249:279);
         int right=w-left-locatorWidth-edge*2,body=h-a-f-edge-1;
+        int sidebarHeight=meshEditor==null?body:h-a-edge;
+        sidebar.Visible=meshEditor==null||w-left-edge>=D(604);
+        if(meshEditor!=null)
+        {
+            int x=sidebar.Visible?left+edge:0;
+            meshEditor.SetBounds(x,a+edge,w-x,sidebarHeight);
+        }
         int setupWidth=narrow ? w-left-edge : right;
         header.SetBounds(0,0,w,a);
-        sidebar.SetBounds(0,a+edge,left,body);
+        sidebar.SetBounds(0,a+edge,left,sidebarHeight);
         center.SetBounds(left+edge,a+edge,right,body-s-edge);
         setup.SetBounds(left+edge,a+edge+body-s,setupWidth,s);
         locatorPanel.SetBounds(w-locatorWidth,a+edge,locatorWidth,narrow ? body-s-edge : body);
@@ -231,19 +256,19 @@ internal sealed partial class Studio : Form
         defaults.SetBounds(split,D(95),clearLeft-split,D(28));
         clear.SetBounds(clearLeft,D(94),left-clearLeft-D(5),D(30));
 
-        smallLabel.SetBounds(D(10),D(125),left-D(129),D(28));
-        smallSize.SetBounds(left-D(113),D(126),D(74),D(26));
+        selectAll.SetBounds(0,D(125),D(65),D(28));
+        int sizeWidth=D(narrow?62:74);
+        smallSize.SetBounds(left-D(39)-sizeWidth,D(126),sizeWidth,D(26));
+        smallLabel.SetBounds(D(68),D(125),smallSize.Left-D(70),D(28));
         pxLabel.SetBounds(left-D(34),D(125),D(33),D(27));
-        layers.SetBounds(0,D(157),left,Math.Max(1,body-D(222)));
-        saveReady.SetBounds(D(8),body-D(63),left-D(16),D(32));
+        layers.SetBounds(0,D(157),left,Math.Max(1,sidebarHeight-D(222)));
+        saveReady.SetBounds(D(8),sidebarHeight-D(63),left-D(16),D(32));
         listNotice.SetBounds(0,D(165),left,D(43));
         int z=right-D(187);
-        previewTitle.SetBounds(D(11),0,z-D(81),D(37));
         zoomOut.SetBounds(z,D(5),D(30),D(27));
         zoomLevel.SetBounds(z+D(30),D(5),D(54),D(27));
         zoomIn.SetBounds(z+D(84),D(5),D(30),D(27));
         fit.SetBounds(z+D(120),D(5),D(56),D(27));
-        canvas.SetBounds(0,D(37),right,Math.Max(1,center.Height-D(79)));
         setupTitle.SetBounds(D(11),D(4),D(87),D(29));
         scope.SetBounds(D(98),D(4),setupWidth-D(400),D(29));
         reset.SetBounds(setupWidth-D(62),D(5),D(55),D(27));
@@ -357,12 +382,12 @@ internal sealed partial class Studio : Form
                     using var edit=new LayerEditor(chosen,new LayerSetting(profile,"hair"));
                     await CaptureDialog(edit,args[2]);return;
                 }
-                if(!canvas.Original||!canvas.HasImage)throw new InvalidDataException("未显示原图");
+                if(!canvas.HasImage)throw new InvalidDataException("未显示原图");
                 if(mode=="editor")
                 {
-                    var start=await StartMesh(chosen,null)??throw new InvalidDataException("无法打开编辑器");
-                    using var dialog=new MeshEditor(chosen,start,async mesh=>{await CheckMesh(chosen,mesh);return null;});
-                    await CaptureDialog(dialog,args[2]);return;
+                    await EditMesh();
+                    if(meshEditor==null||meshEditor.HasChanges||CanSaveCurrent()||sidebar.Enabled)
+                        throw new InvalidDataException("手动编辑初始状态异常");
                 }
                 if(mode=="fill")
                 {
@@ -387,9 +412,11 @@ internal sealed partial class Studio : Form
                 {
                     var mesh=await StartMesh(chosen,null)??throw new InvalidDataException("未收到编辑网格");
                     var tri=mesh.Triangles.MaxBy(t=>t.Min(i=>t.Where(j=>j!=i).Min(j=>MeshTools.Dist2(mesh.Points[i],mesh.Points[j]))))!;
-                    MeshTools.Insert(mesh,[tri.Average(i=>mesh.Points[i][0]),tri.Average(i=>mesh.Points[i][1])],null);
-                    var validated=await CheckMesh(chosen,mesh);
-                    PinMesh(chosen,validated.Mesh!);
+                    var draft=new MeshDraft(mesh);
+                    draft.Edit(m=>MeshTools.Insert(m,[tri.Average(i=>mesh.Points[i][0]),tri.Average(i=>mesh.Points[i][1])],null));
+                    foreach(int vertex in tri)draft.Edit(m=>MeshTools.Connect(m,vertex,mesh.Points.Length));
+                    var validated=await draft.SaveAsync(data=>CheckMesh(chosen,data))??throw new InvalidDataException("未保存编辑网格");
+                    PinMesh(chosen,validated);
                     if(!manual.ContainsKey(chosen.Id)||!BatchIds(true).Contains(chosen.Id))throw new InvalidDataException("手动网格缺失");
                     var next=all.First(it=>Pending(it)&&it.Name.Contains("刘海"));
                     var test=await RunTask(RequestFor("save",[next.Id],Path.ChangeExtension(args[2],".partial.cmo3")),"核对第一批");
@@ -415,7 +442,7 @@ internal sealed partial class Studio : Form
                     local.Overrides.Remove("hair");
                     ApplySingle(chosen,new(local,"hair"));
                 }
-                if(mode!="original"&&mode!="demo"&&mode!="fill"&&mode!="rebuild")await Preview();
+                if(mode!="original"&&mode!="demo"&&mode!="fill"&&mode!="rebuild"&&mode!="editor")await Preview();
                 if(mode=="batch")
                 {
                     var other=all.First(x=>x.Safe&&x.Id!=chosen.Id&&x.Name.Contains("刘海"));
@@ -429,6 +456,20 @@ internal sealed partial class Studio : Form
                     Inform(info.Message??"已验证另存");
                     if(written.Count!=2)throw new InvalidDataException("另存状态未刷新");
                 }
+                if(mode=="result-only")
+                {
+                    var mesh=canvas.ResultMesh??throw new InvalidDataException("未生成新网格");
+                    int compareZoom=canvas.Percent;
+                    layoutButton.PerformClick();
+                    if(!canvas.ResultOnly)throw new InvalidDataException("未切换到新网格单栏预览");
+                    canvas.Zoom(1.5f);
+                    int singleZoom=canvas.Percent;
+                    resultMenu.PerformClick();
+                    if(canvas.ResultOnly||canvas.Percent!=compareZoom)throw new InvalidDataException("未恢复三栏视角");
+                    layoutButton.PerformClick();
+                    if(!canvas.ResultOnly||canvas.Percent!=singleZoom||canvas.ResultMesh!=mesh||!chosen.Picked)
+                        throw new InvalidDataException("切换视图后新网格、缩放或图层勾选发生变化");
+                }
                 if(mode=="focus")locator.FocusLayer();
                 if(!canvas.HasImage) throw new InvalidDataException("无预览返回");
             }
@@ -439,6 +480,7 @@ internal sealed partial class Studio : Form
                 g.Clear(BackColor);
                 foreach(Control item in Controls)
                 {
+                    if(!item.Visible)continue;
                     using var part=new Bitmap(item.Width,item.Height);
                     item.DrawToBitmap(part,item.ClientRectangle);
                     g.DrawImageUnscaled(part,item.Location);
@@ -514,7 +556,10 @@ internal sealed partial class Studio : Form
         setup.Enabled=idle;
         open.Enabled=idle;
         search.Enabled=expand.Enabled=collapse.Enabled=filter.Enabled=layers.Enabled=active;
-        selectFiltered.Enabled=active && layers.Items.Cast<Layer>().Any(x=>x.Safe && !x.Picked);
+        var marks=layers.FilteredState;
+        selectAll.CheckState=marks??CheckState.Unchecked;
+        selectAll.Enabled=active&&marks.HasValue;
+        selectFiltered.Enabled=selectAll.Enabled&&marks!=CheckState.Checked;
         defaults.Enabled=active && all.Any(Pending);
         int marked=all.Count(it=>it.MarkedForUnlock);
         clear.Enabled=active && (count!=0 || marked>0);
@@ -535,12 +580,14 @@ internal sealed partial class Studio : Form
     private void ChangedSettings()
     {
         if(settingProfile)return;
+        var current=layers.Current;
         CopyQuickSettings(); ShowProfile();
         bool globalFilterChanged=UpdateThreshold();
-        GlobalSettingsChanged(globalFilterChanged);
+        GlobalSettingsChanged(current,globalFilterChanged);
     }
     private void Highlight()
     {
+        CancelParameterPreview();
         var current=layers.Current;
         previewTitle.Text=current==null?"网格预览":current.Display;
         tips.SetToolTip(previewTitle,current?.Path??"网格预览");
@@ -553,6 +600,7 @@ internal sealed partial class Studio : Form
             _ => ("双击图层名预览","对照原画、原网格与试排效果。勾选图层后可批量保存。")
         };
         ShowOriginal();
+        if(canvas.ResultOnly&&current!=null)QueueMissingPreview(current);
         locator.Locate(current,canvasWidth,canvasHeight,artBounds);
         ShowProfile();
         UpdateControls();
@@ -593,7 +641,7 @@ internal sealed partial class Studio : Form
     }
     private async Task LoadProject(string path)
     {
-        if (job!=null) return;
+        if (job!=null||meshEditor!=null) return;
         try { path=Path.GetFullPath(path); }
         catch (Exception ex) { Fail(ex.Message); return; }
         if (!File.Exists(path)||!Supported(path))
@@ -605,19 +653,28 @@ internal sealed partial class Studio : Form
         var next=Directory.CreateTempSubdirectory("Weave-");
         try
         {
-        var reply=await RunTask(new Request("scan",path,null,[],next.FullName),"正在读取工程图层…");
+        var reply=await RunTask(new Request("scan",path,null,[],next.FullName,InteractivePreview:true),"正在读取工程图层…");
         if(reply==null || closeRequested) return;
         if(stamp==default || stamp!=Stamp(path)) { Fail("读取期间源工程已被改动，请重新打开。"); return; }
         if(reply.Items==null) { Fail("引擎没有返回图层列表。"); return; }
+        var plan=await PrepareRecovery(path,stamp,reply.Items);
+        if(plan==null)return;
+        if(closeRequested||stamp!=Stamp(path))
+        {
+            if(plan.File!=recovery)plan.File?.Dispose();
+            if(!closeRequested)Fail("源工程已被改动，请重新打开。");
+            return;
+        }
         OpenOverview(reply,next);
         layers.ResetTree();
         single.Clear(); tried.Clear(); written.Clear(); skipped.Clear();
-        manual.Clear(); completed.Clear(); prepared.Clear(); preparedFilters.Clear(); unsaved.Clear();
+        manual.Clear(); completed.Clear(); prepared.Clear(); preparedInfo.Clear(); unsaved.Clear();
         all=reply.Items;
         foreach(var item in all)if(string.IsNullOrWhiteSpace(item.Name)) item.Name=item.Id;
         ReindexClips();
         foreach(var item in all) item.Picked=Pending(item);
         source=path; sourceStamp=stamp; file.Text=Path.GetFileName(source);
+        RestoreRecovery(plan);
         tips.SetToolTip(file,source);
         reportPath=null;
         budget.Text=$"原工程 {reply.Total:N0} 点   ·   已保护 {all.Count(it=>!it.Safe):N0} 层";
@@ -628,6 +685,20 @@ internal sealed partial class Studio : Form
         }
         finally { refreshing=false; }
         RefreshList();
+        if(layers.CanFocus)layers.Focus();
+        if(plan.Layers.Length>0)
+        {
+            if(recovery?.HasLegacyFile==true)
+            {
+                await SaveRecovery();
+                if(closeRequested)return;
+            }
+            layers.SelectedItem=byId[plan.Layers[0].Id];
+            Highlight();
+            await Preview();
+            Inform($"已恢复 {plan.Layers.Length} 层暂存网格。确认后点击「保存工程」写入文件。");
+            return;
+        }
         Inform(warnings.Length>0 ? $"有 {warnings.Length} 条提示，请点击上方「工程提示」查看。" : count>0 ? $"调好参数后点右下角「一键布点剩余 {count:N0} 层」，无需逐层勾选。"
             : all.Length==0 ? "工程内没有可识别的 ArtMesh。" : all.Any(x=>x.CanUnlock)?"点左上「解除保护」多选要重布的图层。":"没有待布层，可检查小图层和 Alpha 阈值，或勾选已有网格重布。");
         }
@@ -663,19 +734,6 @@ internal sealed partial class Studio : Form
         catch(IOException) { return default; }
         catch(UnauthorizedAccessException) { return default; }
     }
-    private async Task Preview()
-    {
-        if(job!=null || layers.Current is not {Safe:true} current) return;
-        var result=await RunTask(RequestFor("preview",[current.Id]),"正在生成图层预览…");
-        if(result==null || closeRequested) return;
-        tried.Add(current.Id);
-        canvas.Original=false;
-        canvas.ShowImage(result.Image);
-        UpdateDesktop();
-        layers.Invalidate();
-        if(result.Stats?.TryGetValue("category",out var active)==true && !single.ContainsKey(current.Id))ShowProfile(active.GetString());
-        Inform(result.Message ?? "滚轮缩放，按住左键拖动，双击恢复适配。");
-    }
     private void Cancel()
     {
         if(job==null || !stop.Enabled) return;
@@ -686,6 +744,7 @@ internal sealed partial class Studio : Form
     private async Task<Reply?> RunTask(Request request,string text)
     {
         if (job!=null) return null;
+        CancelParameterPreview();
         if(request.Action!="scan" && sourceStamp!=Stamp(request.Source))
         {
             Fail("源工程自打开后发生了变化或已被移走，请重新打开并核对图层。"); return null;
@@ -729,7 +788,12 @@ internal sealed partial class Studio : Form
     }
     protected override void Dispose(bool disposing)
     {
-        if(disposing) { RemoveSession(session); tips.Dispose(); logo.Image?.Dispose(); }
+        if(disposing)
+        {
+            CancelParameterPreview(); previewDelay.Dispose(); Engine.ClosePreview();
+            recovery?.Dispose();
+            RemoveSession(session); tips.Dispose(); logo.Image?.Dispose();
+        }
         base.Dispose(disposing);
     }
 }

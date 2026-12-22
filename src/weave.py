@@ -22,7 +22,8 @@ def rounded(xy, affine):
     return ((xy @ affine[:2]+affine[2]).astype(np.float32).astype(float)-affine[2])@np.linalg.inv(affine[:2])
 
 
-def check(mesh, alpha, transform, *, trim_empty=False, uv_map=None):
+def check(mesh, alpha, transform, *, trim_empty=False, uv_map=None, allow_empty_support=False,
+          allow_partial=False):
     q,t,e,k=mesh
     q=rounded(q,transform)
     if len(q)>32767 or len(q)<3 or len(t)==0 or not np.isfinite(q).all():
@@ -60,7 +61,9 @@ def check(mesh, alpha, transform, *, trim_empty=False, uv_map=None):
               for v,n in zip(edges,counts) if n==1 or tuple(v) in tags}
         return check((q[used],faces,np.array(list(kept),dtype=np.int32).reshape(-1,2),
                       np.asarray(list(kept.values()))),alpha,transform,uv_map=uv_map)
-    if lost or empty:
+    # A hand-drawn outline can intentionally omit artwork. Keep the count
+    # for the report and still require at least one nonempty triangle.
+    if (lost and not allow_partial) or (empty and (not allow_empty_support or empty==len(t))):
         raise ValueError(f'有 {lost} 个非透明像素中心未覆盖，{empty} 个空面')
     inkrail.check_rails((q,t,e,k),alpha)
     stats=summary(q,t)

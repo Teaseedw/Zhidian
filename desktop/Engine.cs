@@ -11,6 +11,12 @@ internal sealed class Layer
     public string Name { get; set; } = "";
     public string Path { get; set; } = "";
     public int Points { get; set; }
+    public int Width {get;set;}
+    public int Height {get;set;}
+    public MeshData? SourceMesh {get;set;}
+    [JsonIgnore] public PreviewView? LastView {get;set;}
+    [JsonIgnore] public PreviewView? LastResultView {get;set;}
+    [JsonIgnore] public PreviewSnapshot? LastPreview {get;set;}
     public int Keys { get; set; }
     public bool Safe { get; set; }
     [JsonIgnore] public bool MarkedForUnlock { get; set; }
@@ -44,29 +50,19 @@ internal sealed class Layer
     [JsonIgnore] public string Display => string.IsNullOrWhiteSpace(Name) ? Id : Name;
 }
 
-internal sealed class MeshData
-{
-    public double[][] Points {get;set;}=[];
-    public int[][] Triangles {get;set;}=[];
-    public int Width {get;set;}
-    public int Height {get;set;}
-    public int AlphaThreshold {get;set;}
-    public MeshData Clone()=>new(){
-        Width=Width, Height=Height, AlphaThreshold=AlphaThreshold,
-        Points=Array.ConvertAll(Points,p=>(double[])p.Clone()),
-        Triangles=Array.ConvertAll(Triangles,t=>(int[])t.Clone())};
-}
-
 internal record Request(string Action, string Source, string? Dest, string[] Ids,
     string Session, string Category="auto", Profile? Profile=null,
     Dictionary<string,LayerSetting>? LayerSettings=null, string[]? Sources=null, string? Name=null,
     Dictionary<string,MeshData>? ManualMeshes=null, bool EditOriginal=false,
-    bool Remember=false, string[]? PreservedIds=null, string[]? UnlockedIds=null, string[]? ConfirmedGlueIds=null);
+    bool Remember=false, string[]? PreservedIds=null, string[]? UnlockedIds=null, string[]? ConfirmedGlueIds=null,
+    bool InteractivePreview=false,bool NeedArtwork=false,
+    bool ReuseArtwork=false,int? ReuseFilteredAlpha=null);
 internal sealed record LayerSetting(Profile Profile,string Category);
 internal sealed class LayerResult
 {
     public string Id { get; set; }="";
     public string Scope { get; set; }="";
+    public Dictionary<string,int[][]>? EdgeRoles {get;set;}
     public string Category { get; set; }="";
     public string Status { get; set; }="";
     public int? Points { get; set; }
@@ -97,8 +93,10 @@ internal sealed class Reply
     public int Total { get; set; }
     public string? Report { get; set; }
     public string? Dest { get; set; }
-    public string? Preview { get; set; }
-    [JsonIgnore] public Bitmap? Image { get; set; }
+    public string? Artwork {get;set;}
+    public string? Filtered {get;set;}
+    [JsonIgnore] public bool RimIsAxis {get;set;}
+    public Dictionary<string,int[][]>? EdgeRoles {get;set;}
 }
 
 internal static class Engine
@@ -107,6 +105,117 @@ internal static class Engine
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
     };
     private static readonly UTF8Encoding Utf8 = new(false);
+    private sealed class Worker : IDisposable
+    {
+        private readonly Process process;
+        private readonly Task<string> stderr;
+        private readonly bool interactive;
+
+        public Worker(string exe,string? job)
+        {
+            interactive=job==null;
+            var psi=new ProcessStartInfo(exe) {
+                WorkingDirectory=Path.GetDirectoryName(exe)!,
+                UseShellExecute=false,CreateNoWindow=true,
+                RedirectStandardInput=interactive,RedirectStandardOutput=true,RedirectStandardError=true,
+                StandardOutputEncoding=Utf8,StandardErrorEncoding=Utf8
+            };
+            if(interactive)psi.StandardInputEncoding=Utf8;
+            psi.ArgumentList.Add(job??"--preview-worker");
+            psi.Environment["PYTHONUTF8"]="1";
+            psi.Environment["PYTHONIOENCODING"]="utf-8";
+            process=Process.Start(psi)??throw new InvalidOperationException("无法启动本地布点引擎。");
+            stderr=process.StandardError.ReadToEndAsync();
+        }
+        private void Kill()
+        {
+            try { if(!process.HasExited)process.Kill(entireProcessTree:true); }
+            catch(Exception ex) when(ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                try { if(!process.HasExited)process.Kill(); } catch { }
+            }
+        }
+        public async Task<int> Execute(string job,IProgress<Update> progress,CancellationToken cancel)
+        {
+            using var registration=cancel.Register(Kill);
+            if(interactive)await process.StandardInput.WriteLineAsync(job).ConfigureAwait(false);
+            while(await process.StandardOutput.ReadLineAsync().ConfigureAwait(false) is string line)
+            {
+                if(interactive&&line=="preview-done")return 0;
+                if(!line.StartsWith('{'))continue;
+                try
+                {
+                    var update=JsonSerializer.Deserialize<Update>(line,Json);
+                    if(update!=null&&!cancel.IsCancellationRequested)progress.Report(update);
+                }
+                catch(JsonException){ }
+            }
+            await process.WaitForExitAsync().ConfigureAwait(false);
+            cancel.ThrowIfCancellationRequested();
+            if(interactive)throw new EndOfStreamException("预览进程已退出。");
+            if(!File.Exists(Path.Combine(Path.GetDirectoryName(job)!,"result.json")))
+            {
+                var log=(await stderr.ConfigureAwait(false)).Trim();
+                throw new InvalidDataException($"引擎未返回结果（退出码 {process.ExitCode}）。"+
+                    (log.Length>0?Environment.NewLine+log.Substring(Math.Max(log.Length-800,0)):""));
+            }
+            return process.ExitCode;
+        }
+        public void Dispose()
+        {
+            Kill();
+            process.Dispose();
+        }
+    }
+
+    // A running command owns its process exclusively. Only an idle worker
+    // can be reused or expired, so cancellation cannot kill a later request.
+    private sealed class IdlePreview
+    {
+        private readonly Worker worker;
+        private readonly System.Threading.Timer expiry;
+        public IdlePreview(Worker worker)
+        {
+            this.worker=worker;
+            expiry=new(_=>{
+                if(Interlocked.CompareExchange(ref idle,null,this)==this)Take().Dispose();
+            },null,30000,Timeout.Infinite);
+        }
+        public Worker Take(){expiry.Dispose();return worker;}
+    }
+    private static IdlePreview? idle;
+    public static void ClosePreview()=>Interlocked.Exchange(ref idle,null)?.Take().Dispose();
+
+    private static async Task<int> Execute(string exe,string job,bool interactive,IProgress<Update> progress,CancellationToken cancel)
+    {
+        cancel.ThrowIfCancellationRequested();
+        if(interactive)
+        {
+            var worker=Interlocked.Exchange(ref idle,null)?.Take()??new Worker(exe,null);
+            try
+            {
+                await worker.Execute(job,progress,cancel).ConfigureAwait(false);
+                cancel.ThrowIfCancellationRequested();
+                Interlocked.Exchange(ref idle,new IdlePreview(worker))?.Take().Dispose();
+                return 0;
+            }
+            catch(IOException)
+            {
+                // A broken pipe or an older engine can still use one-shot mode.
+                worker.Dispose();
+                cancel.ThrowIfCancellationRequested();
+            }
+            catch
+            {
+                worker.Dispose();
+                throw;
+            }
+        }
+        else ClosePreview();
+        using var single=new Worker(exe,job);
+        return await single.Execute(job,progress,cancel).ConfigureAwait(false);
+    }
+
     public static async Task<Reply> Run(Request request, IProgress<Update> progress, CancellationToken cancel)
     {
         var exe = Path.Combine(AppContext.BaseDirectory, "engine", "mesh.exe");
@@ -118,51 +227,27 @@ internal static class Engine
         {
             var job = Path.Combine(temp.FullName, "request.json");
             var output = Path.Combine(temp.FullName, "result.json");
-            await File.WriteAllTextAsync(job, JsonSerializer.Serialize(request, Json), Utf8, cancel);
-            var psi = new ProcessStartInfo(exe) {
-                WorkingDirectory = Path.GetDirectoryName(exe)!,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true, RedirectStandardError = true,
-                StandardOutputEncoding = Utf8, StandardErrorEncoding = Utf8
-            };
-            psi.ArgumentList.Add(job);
-            psi.Environment["PYTHONUTF8"] = "1";
-            psi.Environment["PYTHONIOENCODING"] = "utf-8";
-            using var process = new Process { StartInfo=psi };
-            if (!process.Start()) throw new InvalidOperationException("无法启动本地布点引擎。");
-            using var registration = cancel.Register(() => {
-                try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
-                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
-                {
-                    try { if (!process.HasExited) process.Kill(); } catch { }
-                }
-            });
-            var stderr = process.StandardError.ReadToEndAsync();
-            while (await process.StandardOutput.ReadLineAsync() is string line)
-            {
-                if (!line.StartsWith('{')) continue;
-                try
-                {
-                    var update = JsonSerializer.Deserialize<Update>(line, Json);
-                    if (update != null && !cancel.IsCancellationRequested) progress.Report(update);
-                }
-                catch (JsonException) { }
-            }
-            await process.WaitForExitAsync();
-            var log = (await stderr).Trim();
+            await File.WriteAllTextAsync(job, JsonSerializer.Serialize(request, Json), Utf8, cancel).ConfigureAwait(false);
+            bool interactive=request.InteractivePreview&&request.Action=="preview";
+            int exitCode=await Execute(exe,job,interactive,progress,cancel).ConfigureAwait(false);
             cancel.ThrowIfCancellationRequested();
-            if (!File.Exists(output))
-                throw new InvalidDataException($"引擎未返回结果（退出码 {process.ExitCode}）。" +
-                    (log.Length > 0 ? Environment.NewLine + log.Substring(Math.Max(log.Length - 800, 0)) : ""));
             var reply = JsonSerializer.Deserialize<Reply>(await File.ReadAllTextAsync(output, Utf8, cancel), Json);
-            if (reply == null || !reply.Ok || process.ExitCode != 0)
+            if (reply == null || !reply.Ok || exitCode != 0)
                 throw new InvalidDataException(reply?.Error ?? reply?.Message ?? "处理工程失败，请检查源文件和布点设置。");
-            if (request.Action == "preview")
+            if(interactive)
             {
-                if (!File.Exists(reply.Preview)) throw new InvalidDataException("未收到预览图。");
-                using var source = new Bitmap(reply.Preview);
-                reply.Image = new Bitmap(source);
+                if(reply.Mesh==null)throw new InvalidDataException("引擎未返回预览网格。");
+                // Only unmarked artwork needs to outlive the request. The
+                // project session owns the files, not the active bitmap.
+                string? Keep(string? path,string name)
+                {
+                    if(path==null)return null;
+                    string output=Path.Combine(request.Session,Path.GetRandomFileName());
+                    File.Move(Path.Combine(temp.FullName,name),output);
+                    return output;
+                }
+                reply.Artwork=Keep(reply.Artwork,"artwork.png");
+                reply.Filtered=Keep(reply.Filtered,"filtered.png");
             }
             return reply;
         }

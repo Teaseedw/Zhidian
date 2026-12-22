@@ -18,7 +18,7 @@ internal sealed partial class Studio
     private (decimal Alpha,decimal Adapt,decimal Contrast) lastFilters;
     // A preview or an explicit rebuild should follow geometry edits. Save
     // Prepared / Fill Remaining still use the confirmed mesh verbatim.
-    private readonly Dictionary<string,string> preparedFilters=new();
+    private readonly Dictionary<string,(string Settings,LayerResult Record)> preparedInfo=new();
     private string GeometryKey(string id)
     {
         var local=single.GetValueOrDefault(id);
@@ -35,8 +35,8 @@ internal sealed partial class Studio
         }
         return stamp.ToString();
     }
-    private bool RecomputePrepared(string id)=>preparedFilters.TryGetValue(id,out var old)
-        && !BelowThreshold(byId[id]) && old!=GeometryKey(id);
+    private bool RecomputePrepared(string id)=>preparedInfo.TryGetValue(id,out var old)
+        && !BelowThreshold(byId[id]) && old.Settings!=GeometryKey(id);
     private bool Faint(Layer row)=>alphaThreshold.Value>0 && row.PeakAlpha>=0 && row.PeakAlpha<=alphaThreshold.Value;
     private bool BelowThreshold(Layer row)=>Faint(row) || (smallSize.Value>0 && row.PaintSize>=0 && row.PaintSize<=smallSize.Value);
     private bool Small(Layer row)=>row.Safe && !manual.ContainsKey(row.Id) && !prepared.ContainsKey(row.Id)
@@ -54,15 +54,12 @@ internal sealed partial class Studio
         tips.SetToolTip(filterHint,alphaNote+"\r\n"+adaptNote);
         alphaLabel.Click+=(_,_)=>alphaThreshold.Focus();
         adaptLabel.Click+=(_,_)=>canvasAdapt.Focus();
-        alphaThreshold.ValueChanged+=(_,_)=>ChangedSettings();
-        canvasAdapt.ValueChanged+=(_,_)=>ChangedSettings();
         layers.IsPrepared=row=>prepared.ContainsKey(row.Id);
         string note="0～65535 px。"+Profile.ByKey("minLayerSize").Description+" 已经布好、待保存的网格不会被丢弃。";
         foreach(var c in new Control[]{smallSize,smallLabel,pxLabel})tips.SetToolTip(c,note);
         tips.SetToolTip(unlock,"Ctrl 点选、Shift 连选保护层后点击此处一次解锁。未选择时可一键解除全部。仅对本次打开的工程有效，不改变原工程锁定状态。");
         tips.SetToolTip(prepare,"按当前参数重新生成勾选层，暂不写文件。已手动修改的层保持不动。");
         tips.SetToolTip(saveReady,"保存或另存全部批次和手动修改，保留此前已保存的结果。不受当前勾选影响。");
-        smallSize.ValueChanged+=(_,_)=>ChangedSettings();
         unlock.Click+=(_,_)=>UnlockLayers(null);
         prepare.Click+=async(_,_)=>await PreparePicked();
         saveReady.Click+=async(_,_)=>await SaveCurrent(false);
@@ -83,16 +80,16 @@ internal sealed partial class Studio
         filterHint.Text=alphaThreshold.Value>0?$"Alpha ≤ {alphaThreshold.Value} 的细节可能消失":
             canvasAdapt.Value>0?"小部件按画布占比降密":"两项设为 0 时关闭";
         filterHint.ForeColor=alphaThreshold.Value>0?Color.FromArgb(163,75,16):Ui.Dim;
-        bool changed=lastFilters!=GlobalFilters;
-        if(lastThreshold==smallSize.Value&&!changed)return false;
+        if(lastThreshold==smallSize.Value&&lastFilters==GlobalFilters)return false;
         lastThreshold=smallSize.Value;
         lastFilters=GlobalFilters;
         if(all.Length>0)
         {
             RefreshList();
-            if(layers.Current is Layer active&&Small(active)) ShowOriginal();
+            if(layers.Current is Layer active&&BelowThreshold(active)&&active.LastPreview is {} last&&!PreviewValid(active,last))
+                ShowOriginal();
         }
-        return changed;
+        return true;
     }
     private void UpdateRebuild()
     {
@@ -171,15 +168,17 @@ internal sealed partial class Studio
         {
             if(r.Status=="skipped"){skipped.Add(r.Id);continue;}
             prepared[r.Id]=result.CompletedMeshes[r.Id];
-            preparedFilters[r.Id]=GeometryKey(r.Id);
+            preparedInfo[r.Id]=(GeometryKey(r.Id),r);
             unsaved.Add(r.Id);tried.Remove(r.Id);written.Remove(r.Id);
         }
+        await SaveRecovery();
+        if(closeRequested)return;
         RefreshList();Highlight();
         if(!smoke&&skipped.Count>0)
             ShowInfo($"跳过 {skipped.Count} 层，保留这些层之前的网格",
                 string.Join("\r\n",result.Records.Where(r=>r.Status=="skipped").Select(r=>byId[r.Id].Path+"  ·  "+r.Error)));
         if(layers.Current is Layer row && prepared.ContainsKey(row.Id))await Preview();
-        Inform(result.Message+$" 共 {unsaved.Count} 层待保存。可继续布点，检查完点「保存工程」。");
+        Inform(result.Message+$" 共 {unsaved.Count} 层待保存。{(recoveryCurrent?"已在本机暂存。":"")}可继续布点，检查完点「保存工程」。");
     }
 }
 

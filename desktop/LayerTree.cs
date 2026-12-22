@@ -70,7 +70,7 @@ internal sealed class LayerTree : Control
                  ControlStyles.Selectable | ControlStyles.StandardDoubleClick, true);
         BackColor = Color.White;
         AccessibleRole = AccessibleRole.Outline;
-        AccessibleName = "工程图层。单击单选，文件夹包含折叠子层。Ctrl 增减勾选，Shift 连选，Ctrl+Shift 追加范围。左右键折叠或展开文件夹，空格切换勾选，回车预览。";
+        AccessibleName = "工程图层。单击单选，文件夹包含折叠子层。Ctrl 增减勾选，Shift 连选，Ctrl+Shift 追加范围。上下键切换预览图层，左右键折叠或展开文件夹，空格切换勾选，回车预览。";
         TabStop = true;
         scroll.ValueChanged += (_,_) => { HoverNode(null); Invalidate(); };
         Controls.Add(scroll);
@@ -134,6 +134,26 @@ internal sealed class LayerTree : Control
         anchor = focus = selected;
         LayoutRows();
         CenterIfOutside(focus);
+    }
+
+    // Walk the filtered tree in display order, including folded branches.
+    // SelectedItem reveals the target without changing any checkboxes.
+    public Layer? StepPreview(int step)
+    {
+        var node=selected;
+        while(node?.Parent is Node parent)
+        {
+            int next=parent.Children.IndexOf(node)+step;
+            if(next>=0&&next<parent.Children.Count)
+            {
+                node=parent.Children[next];
+                while(node.Layer==null)node=step>0?node.Children[0]:node.Children[^1];
+                SelectedItem=node.Layer;
+                return node.Layer;
+            }
+            node=parent;
+        }
+        return null;
     }
 
     private bool ExpandParents(Node node)
@@ -248,13 +268,34 @@ internal sealed class LayerTree : Control
         base.OnMouseWheel(e);
     }
     private static (int picked, int safe) Count(Node node)
+        => node.Layer is {} row ? (row.Safe && row.Picked ? 1 : 0, row.Safe ? 1 : 0) : Count(node.Members);
+
+    private static (int picked, int safe) Count(IReadOnlyList<Layer> members)
     {
-        if (node.Layer!=null)
-            return (node.Layer.Safe && node.Layer.Picked ? 1 : 0, node.Layer.Safe ? 1 : 0);
         int picked=0,safe=0;
-        foreach (var member in node.Members)
+        foreach (var member in members)
             if (member.Safe) { safe++; if (member.Picked) picked++; }
         return (picked,safe);
+    }
+    private static CheckState? MarkState(int picked,int safe)
+        => safe==0 ? null : picked==0 ? CheckState.Unchecked :
+            picked==safe ? CheckState.Checked : CheckState.Indeterminate;
+
+    public CheckState? FilteredState
+    {
+        get
+        {
+            var (picked,safe)=Count(Items);
+            return MarkState(picked,safe);
+        }
+    }
+    public void SetFilteredMarks(bool value)
+    {
+        // Items includes matching layers inside folded folders. Leave unlock marks alone.
+        foreach(var item in Items)if(item.Safe)item.Picked=value;
+        HoverNode(null);
+        Invalidate();
+        MarkChanged?.Invoke();
     }
     private void ToggleMark(Node node)
     {
@@ -454,8 +495,8 @@ internal sealed class LayerTree : Control
             }
             int mid=rect.Top+rect.Height/2;
             var (picked,safe)=Count(node);
-            if(node.Layer is {MarkedForUnlock:true})Check(g,mid,1,1);
-            else Check(g,mid,picked,safe);
+            var mark=node.Layer is {MarkedForUnlock:true} ? CheckState.Checked : MarkState(picked,safe);
+            DrawCheck(this,g,mid,mark);
             if (node.Layer==null) DrawFolder(g,rect,node,x,mid,picked,safe);
             else DrawLeaf(g,rect,node,x,node.Layer,active);
             g.DrawLine(separator,node.Layer==null ? 0 : x,rect.Bottom-1,width,rect.Bottom-1);
@@ -463,17 +504,19 @@ internal sealed class LayerTree : Control
                 ControlPaint.DrawFocusRectangle(g,Rectangle.Inflate(rect,-2,-2),Ui.Accent,fill);
         }
     }
-    private void Check(Graphics g,int mid,int picked,int safe)
+    internal static void DrawCheck(Control owner,Graphics g,int mid,CheckState? state)
     {
+        int D(float value)=>Ui.D(owner,value);
+        bool filled=state is CheckState.Checked or CheckState.Indeterminate;
         var box=new Rectangle(D(10),mid-D(7),D(14),D(14));
         using var path=Ui.Rounded(box,D(1.5f));
-        using var paper=new SolidBrush(picked>0 ? Ui.Accent : safe==0 ? Subtle : Color.White);
-        using var border=new Pen(picked>0 ? Ui.Accent : safe==0 ? Ui.Line : Disabled,D(1));
+        using var paper=new SolidBrush(filled ? Ui.Accent : state==null ? Subtle : Color.White);
+        using var border=new Pen(filled ? Ui.Accent : state==null ? Ui.Line : Disabled,D(1));
         g.FillPath(paper,path);
         g.DrawPath(border,path);
-        using var mark=new Pen(safe==0 ? Disabled : Color.White,D(2)) { LineJoin=LineJoin.Round };
-        if (safe==0 || picked>0 && picked<safe) g.DrawLine(mark,D(13),mid,D(21),mid);
-        else if (picked>0) g.DrawLines(mark,new Point[] {new(D(13),mid),new(D(16),mid+D(3)),new(D(21),mid-D(3))});
+        using var mark=new Pen(state==null ? Disabled : Color.White,D(2)) { LineJoin=LineJoin.Round };
+        if (state is null or CheckState.Indeterminate) g.DrawLine(mark,D(13),mid,D(21),mid);
+        else if (state==CheckState.Checked) g.DrawLines(mark,new Point[] {new(D(13),mid),new(D(16),mid+D(3)),new(D(21),mid-D(3))});
     }
     private void DrawFolder(Graphics g, Rectangle r, Node node, int x,int mid, int picked,int safe)
     {
@@ -546,5 +589,30 @@ internal sealed class LayerTree : Control
         else Detail(it.MarkedForUnlock?"待解锁":it.CanUnlock?"双击解锁":"不可重布",Dim);
         if (!it.Visible && x+WidthOf("隐藏")<=end) Detail("隐藏",Dim);
         if (it.Clips.Length>0 && x+WidthOf("剪贴")<=end) Detail("剪贴",Dim);
+    }
+}
+
+internal sealed class LayerSelectAll : CheckBox
+{
+    public LayerSelectAll()
+    {
+        Text="全选";
+        AccessibleName="全选或取消勾选当前列表的可编辑图层";
+        AutoCheck=false;
+        ThreeState=true;
+        AutoSize=false;
+        DoubleBuffered=true;
+        Cursor=Cursors.Hand;
+    }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g=e.Graphics;
+        g.Clear(BackColor);
+        g.SmoothingMode=SmoothingMode.AntiAlias;
+        LayerTree.DrawCheck(this,g,Height/2,Enabled?CheckState:null);
+        int x=this.D(32);
+        Ui.Draw(g,new Rectangle(x,0,Width-x,Height),Text,Font,Enabled?Ui.Ink:Ui.Dim);
+        if(Focused&&ShowFocusCues)
+            ControlPaint.DrawFocusRectangle(g,Rectangle.Inflate(ClientRectangle,-2,-2));
     }
 }

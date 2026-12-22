@@ -242,7 +242,7 @@ def _skin(project,lookup,plan,k,im,opts,canvas):
             continue
 
 
-def check_glued(q,t,alpha,affine,source):
+def check_glued(q,t,alpha,affine,source,*,allow_partial=False):
     """Allow only the identical, pre-existing transparent faces of a bound layer."""
     q=weave.rounded(q,affine)
     if len(q)>32767 or np.min(weave.orient(q,t))<1.e-6 or len(np.unique(t))!=len(q):
@@ -250,7 +250,9 @@ def check_glued(q,t,alpha,affine,source):
     edges,degree=weave.edgelist(t)
     if degree.max()>2:raise ValueError('胶水网格存在重叠边')
     cov,peak=weave.raster(q,t,alpha)
-    if np.any((cov==0)&(alpha>0)):raise ValueError('胶水网格未覆盖所有可见像素')
+    lost=int(np.count_nonzero((cov==0)&(alpha>0)))
+    if lost and not allow_partial:raise ValueError('胶水网格未覆盖所有可见像素')
+    if allow_partial and not np.any(peak):raise ValueError('闭合区域未覆盖原图，生成的三角面都是空面')
     if np.any(peak==0):
         old,faces=source
         old=weave.rounded(old,affine)
@@ -260,7 +262,7 @@ def check_glued(q,t,alpha,affine,source):
             raise ValueError('胶水网格出现新的空面')
     rim=edges[degree==1]
     stats=weave.summary(q,t)
-    stats.update(lost=0,empty=int(np.sum(peak==0)),guides=0)
+    stats.update(lost=lost,empty=int(np.sum(peak==0)),guides=0)
     return (q,t,rim,np.full(len(rim),'outer')),stats
 
 
@@ -334,13 +336,13 @@ def _glue(project,k,im,base,stats):
     return out,stats
 
 
-def generate(project,lookup,plan,k,im,opts,canvas):
+def generate(project,lookup,plan,k,im,opts,canvas,pending_pairs=None):
     rec=project._records[k]
     if (is_skin(lookup[k]['path']) and opts.get('category','auto') in ('auto','skin')
         and not rec.get('cutout') and opts['profile']['params']['symmetryMode'] in (0,4)):
         paired=_skin(project,lookup,plan,k,im,opts,canvas)
         if paired is not None and not rec.get('gluePins'):return paired
-    mesh,stats=symmetry.generate(project,lookup,plan,k,im,opts)
+    mesh,stats=symmetry.generate(project,lookup,plan,k,im,opts,pending_pairs)
     if rec.get('gluePins'):
         if not rec.get('cutout'):return _glue(project,k,im,mesh,stats)
         # Clipped layers already constrained the rim and pins in one pass.

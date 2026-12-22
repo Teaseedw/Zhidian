@@ -297,18 +297,45 @@ def color_curves(rgb,alpha,spacing,hair,skin,sensitivity=1.):
     if np.max(a)<.032:return []
     scale=max(.82,min(2.3,.085*spacing*factor))
     sm=nd.gaussian_filter(a,scale)
-    q=np.stack([nd.gaussian_filter(ch.astype(np.float32)*a,scale)/np.maximum(sm,.0001) for ch in rgb.transpose(2,0,1)]+[sm*110],axis=2)
-    dy,dx=np.gradient(q,axis=(0,1));xx=(dx*dx).sum(2);yy=(dy*dy).sum(2);xy=(dx*dy).sum(2)
-    ang=.5*np.arctan2(2*xy,xx-yy);nx=np.cos(ang);ny=np.sin(ang);mag=np.sqrt(np.maximum(0,.5*(xx+yy+np.hypot(xx-yy,2*xy))))
-    Y,X=np.indices(a.shape,dtype=np.float32)
-    def sample(v,d):return nd.map_coordinates(v,[Y+d*ny,X+d*nx],order=1,mode='nearest')
-    peak=(mag>=sample(mag,1.07))&(mag>=sample(mag,-1.07))
+    weight=np.maximum(sm,.0001)
+    channels=[nd.gaussian_filter(ch.astype(np.float32)*a,scale)/weight for ch in rgb.transpose(2,0,1)]
+    channels.append(sm*110)
     offset=np.clip(spacing*factor*.17,1.35,3.75)
-    contrast=np.sqrt(sum((sample(ch,offset)-sample(ch,-offset))**2 for ch in q.transpose(2,0,1)))
-    core=nd.distance_transform_edt(a>max(.035,.21*a.max()))>max(1.75,.14*spacing*factor)
+    # A bilinear sample only sees the pixels within ceil(offset). Where
+    # every channel is constant over that square, contrast is exactly zero.
+    changed=np.zeros(a.shape,bool)
+    for ch in channels:
+        changed[1:] |= ch[1:]!=ch[:-1]
+        changed[:,1:] |= ch[:,1:]!=ch[:,:-1]
+    if not changed.any():return []
+    possible=nd.maximum_filter(changed,size=2*math.ceil(offset)+1)
+    possible &= nd.distance_transform_edt(a>max(.035,.21*a.max()))>max(1.75,.14*spacing*factor)
+    if not possible.any():return []
+    # Accumulate the structure tensor one channel at a time instead of
+    # materializing both gradients of a full H x W x 4 array.
+    xx=np.zeros_like(a);yy=np.zeros_like(a);xy=np.zeros_like(a)
+    for ch in channels:
+        dy,dx=np.gradient(ch)
+        xx+=dx*dx;yy+=dy*dy;xy+=dx*dy
+    ang=.5*np.arctan2(2*xy,xx-yy);nx=np.cos(ang);ny=np.sin(ang)
+    mag=np.sqrt(np.maximum(0,.5*(xx+yy+np.hypot(xx-yy,2*xy))))
+    del xx,yy,xy,dx,dy,ang
+    # Test local maxima first, then take the eight colour samples only at
+    # those maxima. Keep float32 coordinates for the original subpixel fit.
+    iy,ix=np.nonzero(possible)
+    def sample(v,d):
+        return nd.map_coordinates(v,[Y+d*vy,X+d*vx],order=1,mode='nearest')
+    Y,X=iy.astype(np.float32),ix.astype(np.float32)
+    vy,vx=ny[iy,ix],nx[iy,ix]
+    center=mag[iy,ix]
+    peak=(center>=sample(mag,1.07))&(center>=sample(mag,-1.07))
+    if not peak.any():return []
+    Y,X,vy,vx=Y[peak],X[peak],vy[peak],vx[peak]
+    contrast=np.zeros_like(a)
+    contrast[iy[peak],ix[peak]]=np.sqrt(sum((sample(ch,offset)-sample(ch,-offset))**2 for ch in channels))
     # Change both hysteresis gates together. Flat areas keep a nonzero
     # rejection threshold even at maximum guide sensitivity.
-    loose=peak&core&(contrast>((3.35 if hair else 4.15)/sensitivity))
+    loose=contrast>((3.35 if hair else 4.15)/sensitivity)
     strong=(contrast>((5.5 if hair else 7.7)/sensitivity))&loose
     active=nd.binary_propagation(strong,structure=np.ones((3,3),bool),mask=loose)
     if not active.any():return []
@@ -928,6 +955,20 @@ def _taper_banks(q,pitch,alpha):
     return np.array(out)
 
 
+def _distance32(mask):
+    """Euclidean pixel distances without two dense coordinate grids."""
+    h,w=mask.shape
+    if h*h+w*w>np.iinfo(np.int32).max:
+        return nd.distance_transform_edt(mask).astype(np.float32)
+    y,x=nd.distance_transform_edt(mask,return_distances=False,return_indices=True)
+    y-=np.arange(h,dtype=np.int32)[:,None]
+    x-=np.arange(w,dtype=np.int32)
+    y*=y
+    x*=x
+    y+=x
+    return np.sqrt(y,dtype=np.float64,out=np.empty(mask.shape,np.float32))
+
+
 def _contour_graph(rgba, step, rows, kind, detail, *, edge_spacing=1.,
                    edge_gap=1., smoothing=1., sensitivity=1., fill_spacing=1.,
                    texture_weight=1., contact_offset=1., outer_distance=0., inner_distance=0.,
@@ -963,16 +1004,16 @@ def _contour_graph(rgba, step, rows, kind, detail, *, edge_spacing=1.,
     relative=np.pad(tone[:,:,3],pad)
     sm=nd.gaussian_filter(relative.astype(np.float32),np.clip(.056*step,.48,1.4))
     core=sm>.45*sm.max()
-    def distance(mask):
-        z = nd.distance_transform_edt(mask).astype(np.float32)
-        z -= nd.distance_transform_edt(~mask).astype(np.float32)
-        return nd.gaussian_filter(z,np.clip(.10*step,.6,3.4))
-    # Keep the row spacing independent of the longitudinal stride at low
-    # densities. Otherwise the inset can erase an entire thin component.
-    ink=nd.distance_transform_edt(relative>=115).astype(np.float32)
+    # The ink cutoff, blurred core and nontransparent mask often agree on
+    # crisp artwork. Reuse a transform only for identical pixel masks.
+    solid=relative>=115
+    ink=_distance32(solid)
     reach=float(ink.max())
     gap=min(gap,max(1.8,.43*reach))
-    sd=distance(core)
+    inside=ink if np.array_equal(solid,core) else _distance32(core)
+    exterior=_distance32(~core)
+    sd=nd.gaussian_filter(inside-exterior,np.clip(.10*step,.6,3.4))
+    del inside,solid,relative,sm,local
     outside=min(.35*step*edge_gap,max(2.35,.43*reach))
     if reach<=3.1:
         outside=max(outside,min(4.35,.32*step*edge_gap))
@@ -986,8 +1027,10 @@ def _contour_graph(rgba, step, rows, kind, detail, *, edge_spacing=1.,
     safety=min(max(.24*step,2.35),4.) if outer_distance>0 else outside
     # Blur much less than the margin. A blur wider than an isolated
     # stroke can erase its outside loop and force pixel-centre repairs.
-    ext=-nd.gaussian_filter(nd.distance_transform_edt(A==0).astype(np.float32),
-                           min(.10*step,.30*safety,3.4))
+    if not np.array_equal(core,A>0):
+        exterior=_distance32(A==0)
+    ext=-nd.gaussian_filter(exterior,min(.10*step,.30*safety,3.4))
+    del exterior
     outer=np.maximum(sd+gap-.55,ext+max(2.35,outside+(.6 if kind=='hair' else 0)))
     # Constrain the contact rail using the unblurred working alpha too.
     bias=1.50
@@ -1006,9 +1049,10 @@ def _contour_graph(rgba, step, rows, kind, detail, *, edge_spacing=1.,
             np.count_nonzero(ink>.204*pitch)<.22*np.count_nonzero(ink)))
     radius=min(.235*pitch,.62*reach,2.55 if kind in ('hair','face') else 15.)
     if radius>2.6:
-        setback=nd.distance_transform_edt(ink<radius).astype(np.float32)
+        setback=_distance32(ink<radius)
         cap=bias+radius-1.05-nd.gaussian_filter(setback,.85)
         contact=np.minimum(contact,cap)
+        del setback,cap
     min_length=max(3,min(step,reach*1.5)*1.35)
     def hole_at_top(line,field):
         top=line[np.argmin(line[:,1])]
@@ -1165,6 +1209,7 @@ def _contour_graph(rgba, step, rows, kind, detail, *, edge_spacing=1.,
             xy=np.c_[xs,np.full(len(xs),y)]
             for p in xy[tree.query(xy)[0]>1.3*interior_step]:
                 g.point(p)
+    del lab,tone,core,contact,ink,specs,outer,ext,A
     _add_interior(g,rgba,sd,pad,interior_step,gap+max(0.,contact_offset-1.)*(not thread),
                   kind,detail,rows,sensitivity,fill_spacing,texture_weight,fill_blank)
     return g

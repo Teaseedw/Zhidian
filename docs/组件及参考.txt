@@ -1,4 +1,4 @@
-﻿织点 v0.3.2 测试版
+﻿织点 v0.3.6 测试版
 作者　茶籽qnq（全平台同名）
 QQ群　566951963
 感谢开源　@水沝_淼
@@ -10,8 +10,8 @@ https://github.com/liushui7272/AutoPointStandalone/tree/b7e2488e17c849cb376c0761
 织点的界面与计算流程为本地实现。采用项目之前积累的约束三角剖分、纹理追踪、覆盖检查和 cubism_bridge 文件读写逻辑。运行时无需 AutoPointStandalone。
 
 运行组件
-Microsoft .NET 8.0.22 / Windows Desktop x64
-Python 3.11.7
+Microsoft .NET 8.0.34 / Windows Desktop x64
+Python 3.11.9
 NumPy 1.26.4
 SciPy 1.11.4
 Pillow 11.3.0

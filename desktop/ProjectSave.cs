@@ -101,7 +101,7 @@ internal sealed partial class Studio
 
     private bool CanSaveMasks=>false;
     private bool PendingMasks=>false;
-    private bool CanSaveCurrent()=>job==null&&source!=""&&(unsaved.Count>0||completed.Count>0||CanSaveMasks);
+    private bool CanSaveCurrent()=>job==null&&meshEditor==null&&source!=""&&(unsaved.Count>0||completed.Count>0||CanSaveMasks);
     private Task SaveCurrent(bool saveCopy)=>SaveAs(unsaved.Count==0&&completed.Count==0,saveCopy);
     private async Task SaveAs(bool masksOnly=false,bool copy=false)
     {
@@ -146,6 +146,7 @@ internal sealed partial class Studio
                     foreach(var layer in all)
                         if(saved.TryGetValue(layer.Id,out var mesh))
                         {
+                            layer.SourceMesh=mesh;
                             layer.Points=mesh.Points.Length;
                             if(layer.Points!=4)layer.Default=false;
                         }
@@ -153,7 +154,14 @@ internal sealed partial class Studio
                 
             }
             
-            if(!masksOnly)RecordResults(result);
+            if(!masksOnly)
+            {
+                RecordResults(result);
+                await SaveRecovery();
+                if(closeRequested)return;
+            }
+            if(writer.InPlace&&layers.Current is Layer active&&result.CompletedMeshes?.ContainsKey(active.Id)==true)
+                ShowOriginal();
             Inform($"已保存 {result.Total:N0} 点 · {Path.GetFileName(destination)}");
             UpdateControls();
             var text=(result.Message??"保存完成")+"\r\n\r\n"+destination;

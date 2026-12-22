@@ -5,7 +5,7 @@ internal sealed partial class Studio
 {
     private readonly MenuStrip menus=new(){AutoSize=false,Dock=DockStyle.None,GripStyle=ToolStripGripStyle.Hidden,
         BackColor=Ui.Header,ForeColor=Ui.Ink,Padding=Padding.Empty,Font=Ui.Font(9.5f),Renderer=new MenuStyle()};
-    private readonly ActionButton learn=new("本地学习…",Tone.Dark),originalButton=new("看原图");
+    private readonly ActionButton learn=new("本地学习…",Tone.Dark);
     private readonly Label totals=TextLabel("",8.7f,false,Ui.Deep);
     private readonly Label layerState=TextLabel("",9f,false,Ui.Dim);
     private readonly ActionButton individual=new("单层参数…"), restore=new("恢复统一",Tone.Link);
@@ -39,7 +39,7 @@ internal sealed partial class Studio
     {
         header.Controls.AddRange([menus,learn]);
         sidebar.Controls.Add(totals);
-        center.Controls.AddRange([originalButton,layerState,individual,restore]);
+        center.Controls.AddRange([layerState,individual,restore]);
         totals.BackColor=Ui.Mist;
         totals.TextAlign=ContentAlignment.MiddleCenter;
         totals.AccessibleName="源工程图层统计";
@@ -50,8 +50,7 @@ internal sealed partial class Studio
         tips.SetToolTip(individual,"只修改当前图层的参数。确认后将勾选本层，其他层保持原样。");
         tips.SetToolTip(restore,"本层取消独立设置，重新跟随统一参数。");
         tips.SetToolTip(learn,"选择自己的多个已布点 CMO3 工程，在本机生成可分享的参数文件。");
-        tips.SetToolTip(originalButton,"从三图对照返回当前层独立原图。");
-        originalButton.Click+=(_,_)=>{ShowOriginal(); UpdateDesktop();};
+        ConnectPreview();
         individual.Click+=(_,_)=>EditSingle();
         restore.Click+=(_,_)=>{if(layers.Current is Layer row&&manual.ContainsKey(row.Id))ClearManual();else RestoreSingle();};
         learn.Click+=(_,_)=>LearnProfile();
@@ -65,7 +64,7 @@ internal sealed partial class Studio
         void Add(ToolStripMenuItem parent,string label,Action go,Func<bool>? ready=null,string shortcut="",Keys keys=Keys.None)
         {
             var item=new ToolStripMenuItem(label){ShortcutKeyDisplayString=shortcut};
-            item.Click+=(_,_)=>{if(ready?.Invoke()!=false)go();};
+            item.Click+=(_,_)=>{if(meshEditor==null&&ready?.Invoke()!=false)go();};
             parent.DropDownItems.Add(item);
             Hotkeys.Register(item,keys);
             if(ready!=null)refreshMenu.Add(()=>item.Enabled=ready());
@@ -99,11 +98,14 @@ internal sealed partial class Studio
         Link(edit,"查看剪贴蒙版…",maskDetails);
         var view=Group("视图(&V)");
         Link(view,"展开全部文件夹",expand);Link(view,"收起全部文件夹",collapse);
-        Sep(view);Link(view,"查看本层原图",originalButton);Link(view,"适配窗口",fit,"",Keys.Control|Keys.D0);
+        Sep(view);
+        view.DropDownItems.Add(resultMenu);
+        Link(view,"按原图像素显示",pixelSize,"",Keys.Control|Keys.D1);
+        Link(view,"适配窗口",fit,"",Keys.Control|Keys.D0);
         Link(view,"查看全身",figure);Link(view,"定位局部",local);
         var cfg=Group("配置(&P)");
         Add(cfg,"更改默认设置…",EditDefaults,()=>job==null);
-        Add(cfg,"快捷键设置…",()=>Hotkeys.Configure(this),()=>job==null);
+        Add(cfg,"快捷键设置…",()=>{Hotkeys.Configure(this);UpdateLayoutButton();},()=>job==null);
         Link(cfg,"从本地工程学习…",learn,"",Keys.Control|Keys.L);
         Link(cfg,"导入个人配置…",loadProfile);Link(cfg,"导出统一配置…",exportProfile);
         Link(cfg,"高级参数…",advanced);
@@ -118,6 +120,8 @@ internal sealed partial class Studio
         Add(help,"图层标记说明",()=>ShowInfo("如何看图层状态",Legend));
         Add(help,"组件及参考",()=>ReadGuide("组件及参考.txt"));
         Sep(help);Add(help,"关于织点",AboutStudio);
+        // Preserve an existing user shortcut if F6 was already assigned.
+        Hotkeys.Register(resultMenu,Keys.F6);
     }
     private const string Legend="源工程\r\n可编辑图层中，待布代表仍使用默认四点、未手动编辑且本次未保存的可编辑图层。「一键布点剩余」处理全部待布层，保留已做网格，不受勾选和筛选限制。这是按几何形状判断，无法推断作者意图。按 Ctrl 逐层点选或 Shift 连选保护层，再点「解除保护」。胶水层需要额外确认。\r\n\r\n参数来源\r\n统一表示跟随下方的统一参数，包含各分类覆盖。单独表示使用此层自己的参数。手动网格优先，需先取消手动才能重新按参数布点。整模上限始终共用。\r\n\r\n本次操作\r\n已预览只显示试布结果。布点勾选层和一键布点剩余都暂不写文件。可分批布点、检查，最后点「保存工程」一起保存。已保存记录本次打开工程后保存过的图层。已跳过表示最近导出未能处理该层。当前窗口仍显示原工程，打开导出文件可查看已写入的网格。\r\n\r\n勾选范围\r\n单击图层或文件夹替换全工程选择。Ctrl 增减，Shift 连选，Ctrl+Shift 追加。范围内的文件夹包含筛选命中的折叠子层。箭头展开或收起，方框独立勾选，文件夹方框只勾选可编辑层。";
     private void ReadGuide(string name)
@@ -141,7 +145,7 @@ internal sealed partial class Studio
         int remain=learn.Left-menus.Right-D(14);
         file.Visible=remain>D(58);file.SetBounds(menus.Right,0,Math.Max(1,remain),header.Height);
         totals.SetBounds(0,sidebar.Height-D(29),sidebar.Width,D(29));
-        originalButton.SetBounds(z-D(67),D(5),D(63),D(27));
+        ArrangePreview(z);
         int y=center.Height-D(42),w=center.Width;
         editMesh.SetBounds(w-D(103),y+D(5),D(95),D(32));
         individual.SetBounds(w-D(201),y+D(5),D(94),D(32));
@@ -164,13 +168,13 @@ internal sealed partial class Studio
         restore.Enabled=idle&&(custom||pinned);
         restore.Text=pinned?"取消手动":"恢复统一";
         tips.SetToolTip(restore,pinned?"取消本层手动设置并恢复自动布点。":"恢复跟随统一设置。");
-        originalButton.Enabled=idle&&item!=null&&!canvas.Original&&File.Exists(item.Original);
+        UpdatePreview();
         totals.Text=source==""?"点击图层查看原画":$"待布 {all.Count(Pending)}   ·   已布 {all.Count(i=>i.Safe&&!Pending(i)&&!Small(i))}   ·   手动 {manual.Count}";
         if(Visible)foreach(var refresh in refreshMenu)refresh();
         layerState.ForeColor=custom?Ui.Teal:Ui.Dim;
         if(item==null)
         {
-            layerState.Text=source==""?"单击图层查看原图，双击对照网格":"未选择图层";
+            layerState.Text=source==""?"单击查看原网格，双击生成新网格":"未选择图层";
             tips.SetToolTip(layerState,null);return;
         }
         string origin=Pending(item)?"待布点":"已布点";
@@ -178,37 +182,44 @@ internal sealed partial class Studio
         string result=written.TryGetValue(item.Id,out var pts)?$"保存 {pts} 点":StatusLabel(item);
         string status=origin+"  ·  "+item.Points+" 点  ·  "+setting+(result!=""?"  ·  "+result:"");
         if(completed.ContainsKey(item.Id))status=$"已保存  ·  {CurrentCount(item)} 点  ·  {setting}";
-        else if(center.Width<this.D(510)&&custom)status=$"{item.Points} 点 · 单独"+(result!=""?" · "+result:"");
+        else if(center.Width<this.D(510))status=$"{item.Points} 点 · "+(custom?"单独":"统一")+(result!=""?" · "+result:"");
         if(pinned)status=$"手动网格  ·  {manual[item.Id].Points.Length} 点  ·  "+(unsaved.Contains(item.Id)?"待保存":"已保存");
         if(prepared.ContainsKey(item.Id)) status=$"待保存  ·  {CurrentCount(item)} 点  ·  再次布点勾选层可更新";
         if(prepared.ContainsKey(item.Id)&&RecomputePrepared(item.Id))status="参数已变  ·  勾选布点可更新，保存工程保留原结果";
         if(Small(item))status=Faint(item)?$"最高 Alpha {item.PeakAlpha}  ·  跳过自动布点":$"长边 {item.PaintSize} px  ·  跳过自动布点";
         if(!item.Safe)status="已保护  ·  "+item.Points+" 点  ·  "+item.Reason;
+        if(item.LastPreview is {} last&&!PreviewValid(item,last))status="参数已变  ·  画布暂时显示上次预览";
         if(item.Unlocked) status="已解锁  ·  "+status;
         layerState.Text=status;
         var hint=pinned?"手动结果已锁定，不随统一参数变化。":item.Safe?(custom?"本层参数独立。阈值、画布降密与整模上限使用统一值。":"本层使用统一参数。"):item.Reason;
         string symmetryHint=item.Symmetric?"\r\n"+item.SymmetryHint:"";
         tips.SetToolTip(layerState,status+"\r\n"+item.Path+"\r\n"+item.Id+"\r\n"+hint+symmetryHint);
-        previewTitle.Text=(canvas.Original?"原图   /   ":"网格   /   ")+item.Display+
+        previewTitle.Text=item.Display+
             (item.Symmetric?"   ·   "+item.SymmetryTitle:"");
-        tips.SetToolTip(previewTitle,item.Path+"\r\n"+item.Id+symmetryHint+(item.Safe?"":"\r\n"+item.Reason));
+        var detail=item.Path+"\r\n"+item.Id+symmetryHint+(item.Safe?"":"\r\n"+item.Reason);
+        if(item.LastPreview?.Reply.Stats is {} stats)
+        {
+            string Stat(string name)=>stats.TryGetValue(name,out var value)?value.ToString():"—";
+            detail+=$"\r\n{Stat("type")}    色界引导边 {Stat("guides")}    空面 {Stat("empty")}    漏覆盖 {Stat("lost")} 像素";
+            if(item.LastPreview.Reply.EdgeRoles?.Count>0)
+                detail+="\r\n默认线色    蓝色外排    橙色贴边或中线    绿色内排或支撑    玫红色界";
+        }
+        tips.SetToolTip(previewTitle,detail);
     }
     private void ShowOriginal()
     {
         var item=layers.Current;
-        Bitmap? raw=null;
-        if(item!=null&&File.Exists(item.Original))
-        {
-            try {using var image=new Bitmap(item.Original);raw=new Bitmap(image);}
-            catch(Exception e) when(e is IOException or ArgumentException or System.Runtime.InteropServices.ExternalException){}
-        }
+        if(item?.LastPreview is {} last&&!PreviewValid(item,last))ForgetPreview(item);
+        var cached=item?.LastPreview?.Reply;
+        Bitmap? raw=ReadArtwork(cached?.Artwork??item?.Original);
+        Bitmap? mask=ReadArtwork(cached?.Filtered);
+        if(cached?.Filtered!=null&&mask==null)ForgetPreview(item!);
         if(item!=null&&raw==null)
         {
             canvas.Headline="未找到可显示的原图";
             canvas.Caption=item.Safe?"可双击尝试生成网格预览。":item.Reason;
         }
-        canvas.Original=item!=null;
-        canvas.ShowImage(raw);
+        canvas.LoadLayer(item,raw,mask);
     }
     private void RecordResults(Reply result)
     {
@@ -221,7 +232,7 @@ internal sealed partial class Studio
                 if(result.CompletedMeshes?.TryGetValue(row.Id,out var snapshot)==true)
                 {
                     completed[row.Id]=snapshot;
-                    prepared.Remove(row.Id);preparedFilters.Remove(row.Id);unsaved.Remove(row.Id);
+                    prepared.Remove(row.Id);preparedInfo.Remove(row.Id);unsaved.Remove(row.Id);
                 }
             }
             else if(row.Status=="skipped")skipped.Add(row.Id);
@@ -240,25 +251,30 @@ internal sealed partial class Studio
     {
         single[item.Id]=value;
         item.Picked=true;
-        tried.Remove(item.Id);
-        RefreshList();Highlight();
-        Inform("已单独设置并勾选「"+item.Display+"」。"+(prepared.ContainsKey(item.Id)?"可重新预览。点「布点勾选层」更新待存结果。":"点「布点勾选层」应用该层参数。"));
+        SingleSettingsChanged(item,"已单独设置并勾选「"+item.Display+"」。");
     }
     private void RestoreSingle()
     {
         if(job!=null||layers.Current is not Layer item||!single.Remove(item.Id))return;
-        tried.Remove(item.Id);
-        RefreshList();Highlight();
-        Inform("「"+item.Display+"」已恢复统一参数。");
+        SingleSettingsChanged(item,"「"+item.Display+"」已恢复统一参数。");
     }
-    private void GlobalSettingsChanged(bool globalFilterChanged)
+    private void SingleSettingsChanged(Layer item,string message)
     {
-        tried.RemoveWhere(id=>(globalFilterChanged||!single.ContainsKey(id))&&!manual.ContainsKey(id));
+        if(filter.SelectedIndex!=9)tried.Remove(item.Id);
+        RefreshList();
+        Inform(message+"点「布点勾选层」更新待保存结果。");
+        QueueParameterPreview(item);
+    }
+    private void GlobalSettingsChanged(Layer? current,bool globalFilterChanged)
+    {
+        bool Affected(string id)=>(globalFilterChanged||!single.ContainsKey(id))&&!manual.ContainsKey(id);
+        // Keep the selected row visible while refreshing the “已预览” filter.
+        tried.RemoveWhere(id=>Affected(id)&&(filter.SelectedIndex!=9||id!=current?.Id));
         if(filter.SelectedIndex==9)RefreshList();
-        if(layers.Current is Layer item&&(globalFilterChanged||!single.ContainsKey(item.Id))&&!manual.ContainsKey(item.Id)&&!canvas.Original)ShowOriginal();
         layers.Invalidate();
         UpdateDesktop();
         if(source!="")Inform(prepared.Count>0?"预览和勾选布点按新参数处理。「保存工程」保留原结果。":all.Any(Pending)?"参数已更新。点右下角「一键布点剩余」处理所有待布层。":"参数已更新。要重布已有网格，请勾选图层后点「布点勾选层」。");
+        if(current!=null&&Affected(current.Id))QueueParameterPreview(current);
     }
     private void UseProfile(Profile value)
     {

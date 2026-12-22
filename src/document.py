@@ -46,3 +46,32 @@ def export_project(project,dest,changes):
     def verify(saved):
         if _raw_masks(saved)!=expected:raise ValueError('保存后的蒙版校验失败，文件未发布')
     project.save(dest,changes,verify_extra=verify)
+
+
+class PreviewCache:
+    """One parsed source, local to a single interactive preview process."""
+    def __init__(self):
+        self.key = self.document = self.plan = None
+
+    def open(self, job, folder, progress):
+        from copy import copy
+        source = Path(job['source']).resolve()
+        session = Path(job.get('session') or folder).resolve()
+        stat = source.stat()
+        key = source, session, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+        if key != self.key:
+            self.key = self.document = self.plan = None
+            document = open_document(job, folder, progress)
+            # Very large sources already occupy substantial memory during
+            # geometry generation. Keep only the interpreter warm for these.
+            if stat.st_size > 256 * 1024**2:
+                return document
+            self.document = document
+            self.key = key
+        base, path, session, info = self.document
+        # The model and geometry arrays are read-only in a preview. Unlock,
+        # shared texture cutouts and linked meshes belong to this job only.
+        project = copy(base)
+        project.items = [row.copy() for row in base.items]
+        project._records = {key: rec.copy() for key, rec in base._records.items()}
+        return project, path, session, info

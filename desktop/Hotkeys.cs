@@ -2,19 +2,36 @@ using System.Text.Json;
 
 namespace PointStudio;
 
+internal enum MeshAction
+{
+    Move, Lasso, Add, Draw, Connect, DeletePoint, DeleteEdge, Flip,
+    DeleteSelected, Undo, Redo, AltRedo, Fit, AltFit, Snap, Mirror, Lock, Remesh
+}
+
 internal static class Hotkeys
 {
     private sealed record Command(string Id, string Label, Keys Default, ToolStripMenuItem? Menu=null);
     private static readonly List<Command> main=[];
-    private static readonly Command[] editor=[
-        new("mesh.move","移点",Keys.V), new("mesh.add","加点",Keys.A),
-        new("mesh.remove","删点",Keys.D), new("mesh.flip","换边",Keys.F),
-        new("mesh.delete","删除选中的顶点",Keys.Delete),
-        new("mesh.undo","撤销",Keys.Control|Keys.Z),
-        new("mesh.redo","重做",Keys.Control|Keys.Y),
-        new("mesh.altredo","重做（备用）",Keys.Control|Keys.Shift|Keys.Z),
-        new("mesh.fit","适配画布",Keys.D0), new("mesh.altfit","适配画布（备用）",Keys.NumPad0)
-    ];
+    private static readonly Dictionary<MeshAction,Command> editor=new(){
+        [MeshAction.Move]=new("mesh.move","移点",Keys.V),
+        [MeshAction.Lasso]=new("mesh.box","圈选",Keys.B),
+        [MeshAction.Add]=new("mesh.add","加点",Keys.A),
+        [MeshAction.Draw]=new("mesh.draw","连续加点",Keys.P),
+        [MeshAction.Connect]=new("mesh.connect","连续连线",Keys.L),
+        [MeshAction.DeletePoint]=new("mesh.remove","删点",Keys.D),
+        [MeshAction.DeleteEdge]=new("mesh.erase","删边",Keys.X),
+        [MeshAction.Flip]=new("mesh.flip","换边",Keys.F),
+        [MeshAction.DeleteSelected]=new("mesh.delete","删除选中的顶点",Keys.Delete),
+        [MeshAction.Undo]=new("mesh.undo","撤销",Keys.Control|Keys.Z),
+        [MeshAction.Redo]=new("mesh.redo","重做",Keys.Control|Keys.Y),
+        [MeshAction.AltRedo]=new("mesh.altredo","重做（备用）",Keys.Control|Keys.Shift|Keys.Z),
+        [MeshAction.Fit]=new("mesh.fit","适配画布",Keys.D0),
+        [MeshAction.AltFit]=new("mesh.altfit","适配画布（备用）",Keys.NumPad0),
+        [MeshAction.Snap]=new("mesh.snap","自动吸附",Keys.S),
+        [MeshAction.Mirror]=new("mesh.mirror","切换镜像方向",Keys.M),
+        [MeshAction.Lock]=new("mesh.lock","锁定或解锁选点",Keys.K),
+        [MeshAction.Remesh]=new("mesh.remesh","局部密度",Keys.R)
+    };
     private static readonly string file=Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Zhidian","hotkeys.json");
     private static readonly Dictionary<string,Keys> saved=Read();
@@ -65,8 +82,20 @@ internal static class Hotkeys
         item.Disposed+=(_,_)=>main.Remove(command);
     }
     public static string Label(Keys key) => key==Keys.None?"未设置":new KeysConverter().ConvertToString(key)??key.ToString();
-    public static string EditorLabel(int index) => Label(Get(editor[index]));
-    public static int EditorAction(Keys key) => Array.FindIndex(editor,c=>key!=Keys.None&&Get(c)==key);
+    public static string EditorCaption(MeshAction action,string? title=null)
+    {
+        var command=editor[action];
+        var key=Get(command);
+        title??=command.Label;
+        return key==Keys.None?title:title+" "+Label(key);
+    }
+    public static string EditorLabel(MeshAction action)=>Label(Get(editor[action]));
+    public static MeshAction? EditorAction(Keys key)
+    {
+        foreach(var (action,command) in editor)
+            if(key!=Keys.None&&Get(command)==key)return action;
+        return null;
+    }
 
     public static void Configure(Form owner)
     {
@@ -76,7 +105,7 @@ internal static class Hotkeys
 
     private sealed class ShortcutDialog:Form
     {
-        readonly Command[] commands=main.Concat(editor).ToArray();
+        readonly Command[] commands=main.Concat(editor.Values).ToArray();
         readonly ListView list=new(){View=View.Details,MultiSelect=false,FullRowSelect=true,HideSelection=false,
             HeaderStyle=ColumnHeaderStyle.Nonclickable,Dock=DockStyle.Fill,BorderStyle=BorderStyle.FixedSingle};
         readonly Label info=new(){AutoSize=false,Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft};

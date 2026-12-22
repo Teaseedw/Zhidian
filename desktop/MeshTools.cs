@@ -1,32 +1,51 @@
 namespace PointStudio;
 
-// Local edits preserve every face outside the one-ring being changed. Coordinates
-// remain in original source pixels (including vertices outside the image).
-internal static class MeshTools
+// The draft is a planar graph. A line can exist without a triangle, and a
+// point can have no neighbours until the user finishes drawing.
+internal static partial class MeshTools
 {
-    const double Eps=1e-6;
+    private const double Eps=1e-6;
     internal readonly record struct Edge
     {
-        public readonly int A, B;
-        public Edge(int a,int b) { A=Math.Min(a,b); B=Math.Max(a,b); }
+        public readonly int A,B;
+        public Edge(int a,int b){A=Math.Min(a,b);B=Math.Max(a,b);}
         public bool Has(int v)=>v==A||v==B;
+        public int Other(int v)=>v==A?B:A;
     }
 
-    internal static Dictionary<Edge,int> Edges(MeshData mesh)
+    internal static HashSet<Edge> Edges(MeshData mesh)
     {
-        var edges=new Dictionary<Edge,int>();
-        foreach(var f in mesh.Triangles)
-            for(int k=0;k<3;k++)
-            {
-                var edge=new Edge(f[k],f[(k+1)%3]);
-                edges[edge]=edges.GetValueOrDefault(edge)+1;
-            }
+        var edges=new HashSet<Edge>();
+        foreach(var face in mesh.Triangles)
+            for(int i=0;i<3;i++)edges.Add(new(face[i],face[(i+1)%3]));
         return edges;
     }
+
     internal static double Dist2(double[] p,double[] q)
     {
         var dx=q[0]-p[0];var dy=q[1]-p[1];
         return dx*dx+dy*dy;
+    }
+    // Match the engine's 10 degree minimum-angle preview warning.
+    internal static bool ThinFace(double[][] points,int[] face)
+    {
+        for(int i=0;i<3;i++)
+        {
+            var a=points[face[i]];var b=points[face[(i+1)%3]];var c=points[face[(i+2)%3]];
+            double dot=(b[0]-a[0])*(c[0]-a[0])+(b[1]-a[1])*(c[1]-a[1]);
+            if(Math.Atan2(Math.Abs(Cross(a,b,c)),dot)<Math.PI/18)return true;
+        }
+        return false;
+    }
+    internal static int Nearest(double[][] points,double[] cursor,double radiusSquared)
+    {
+        int found=-1;
+        for(int i=0;i<points.Length;i++)
+        {
+            double dist=Dist2(cursor,points[i]);
+            if(dist<=radiusSquared){radiusSquared=dist;found=i;}
+        }
+        return found;
     }
     internal static double[] Project(double[] p,double[] a,double[] b)
     {
@@ -36,179 +55,310 @@ internal static class MeshTools
     }
     private static double Cross(double[] a,double[] b,double[] c)
         =>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
-    private static bool Inside(double[] p,double[] a,double[] b,double[] c)
-        =>Cross(a,b,p)>=-Eps&&Cross(b,c,p)>=-Eps&&Cross(c,a,p)>=-Eps;
-    private static bool Between(double[] p,double[] a,double[] b)
+    private static bool OnSegment(double[] p,double[] a,double[] b)
         =>p[0]>=Math.Min(a[0],b[0])-Eps&&p[0]<=Math.Max(a[0],b[0])+Eps&&
-          p[1]>=Math.Min(a[1],b[1])-Eps&&p[1]<=Math.Max(a[1],b[1])+Eps;
-    private static bool Intersects(double[] a,double[] b,double[] c,double[] d)
-    {
-        if(Math.Max(a[0],b[0])+Eps<Math.Min(c[0],d[0])||Math.Max(c[0],d[0])+Eps<Math.Min(a[0],b[0])||
-           Math.Max(a[1],b[1])+Eps<Math.Min(c[1],d[1])||Math.Max(c[1],d[1])+Eps<Math.Min(a[1],b[1]))return false;
-        double ac=Cross(a,b,c),ad=Cross(a,b,d),ca=Cross(c,d,a),cb=Cross(c,d,b);
-        return (ac*ad<0&&ca*cb<0) ||
-            (Math.Abs(ac)<Eps&&Between(c,a,b)) || (Math.Abs(ad)<Eps&&Between(d,a,b)) ||
-            (Math.Abs(ca)<Eps&&Between(a,c,d)) || (Math.Abs(cb)<Eps&&Between(b,c,d));
-    }
-    private static void CheckEdges(double[][] points,Dictionary<Edge,int> edges,IEnumerable<Edge> changed)
-    {
-        foreach(var e in changed)
-        {
-            var a=points[e.A];var b=points[e.B];
-            foreach(var f in edges.Keys)
-            {
-                if(f.Has(e.A)||f.Has(e.B))continue;
-                if(Intersects(a,b,points[f.A],points[f.B]))throw new InvalidOperationException("会与其他网格边相交，请调整位置。");
-            }
-        }
-    }
-    private static void Require(bool pass,string message)
-    {
-        if(!pass)throw new InvalidOperationException(message);
-    }
+          p[1]>=Math.Min(a[1],b[1])-Eps&&p[1]<=Math.Max(a[1],b[1])+Eps&&
+          Math.Abs(Cross(a,b,p))<=Eps;
+
     private static void CheckPoint(double[][] points,int except,double[] p)
     {
-        for(int k=0;k<points.Length;k++)
-            Require(k==except||Dist2(p,points[k])>Eps,"和已有点重合，请换个位置。");
+        for(int i=0;i<points.Length;i++)
+            if(i!=except&&Dist2(p,points[i])<=Eps)
+                throw new InvalidOperationException("和已有点重合，请换个位置。");
     }
-    internal static bool MoveAllowed(MeshData m,int v,double[] next)
+
+    // A segment may share an endpoint, but may not run through a third
+    // vertex. The latter also rules out collinear overlaps at shared ends.
+    private static string? SegmentError(MeshGraph m,int start,int end,double[] a,double[] b,Edge? replacing=null)
     {
-        foreach(var f in m.Triangles)
+        var p=m.Points;
+        for(int i=0;i<p.Length;i++)
+            if(i!=start&&i!=end&&OnSegment(p[i],a,b))
+                return "连线经过其他顶点，请分段连接。";
+        foreach(var e in m.Lines)
         {
-            int i=Array.IndexOf(f,v);
-            if(i>=0&&Cross(next,m.Points[f[(i+1)%3]],m.Points[f[(i+2)%3]])<=Eps)return false;
+            if(e==replacing||e.Has(start)||e.Has(end))continue;
+            var c=p[e.A];var d=p[e.B];
+            if(Cross(a,b,c)*Cross(a,b,d)<0&&Cross(c,d,a)*Cross(c,d,b)<0)
+                return "连线会与已有边相交，请选择其他点。";
+        }
+        return null;
+    }
+    internal static string? ConnectionError(MeshGraph m,int start,int end,Edge? replacing=null)
+    {
+        if(start==end)return "请选择两个不同的顶点。";
+        if(m.Lines.Contains(new(start,end)))return "这两个点已经相连。";
+        return SegmentError(m,start,end,m.Points[start],m.Points[end],replacing);
+    }
+    internal static void Connect(MeshGraph m,int a,int b)
+    {
+        if(ConnectionError(m,a,b) is string error)throw new InvalidOperationException(error);
+        m.Lines.Add(new(a,b));
+        m.Removed.Remove(new(a,b));
+    }
+
+    internal static void RemoveEdge(MeshGraph m,Edge edge)
+    {
+        if(!m.Lines.Remove(edge))throw new InvalidOperationException("请选择一条已有的边。");
+        m.Removed.Add(edge);
+    }
+
+    // In continuous drawing, inserting an endpoint and adding its connecting
+    // line are one edit. Splitting an incident line already makes this link.
+    internal static void Extend(MeshGraph m,int previous,double[] cursor,Edge? snap)
+    {
+        int added=m.Points.Length;
+        Insert(m,cursor,snap);
+        if(previous>=0&&!m.Lines.Contains(new(previous,added)))Connect(m,previous,added);
+    }
+
+    internal static string? ExtensionError(MeshGraph m,int previous,double[] point,Edge? split)
+    {
+        if(m.Points.Any(p=>Dist2(point,p)<=Eps))return "和已有点重合，请换个位置。";
+        if(previous<0||split?.Has(previous)==true)return null;
+        return SegmentError(m,previous,-1,m.Points[previous],point,split);
+    }
+
+    internal static bool MoveAllowed(MeshGraph m,int v,double[] next)
+    {
+        if(m.Locked.Contains(v))return false;
+        var p=m.Points;
+        for(int i=0;i<p.Length;i++)
+            if(i!=v&&Dist2(p[i],next)<=Eps)return false;
+        foreach(var edge in m.Lines)
+        {
+            if(edge.Has(v))
+            {
+                int to=edge.Other(v);
+                if(SegmentError(m,v,to,next,p[to])!=null)return false;
+            }
+            else
+            {
+                var a=p[edge.A];var b=p[edge.B];
+                if(OnSegment(next,a,b))return false;
+                if(m.Lines.Contains(new(v,edge.A))&&m.Lines.Contains(new(v,edge.B))&&
+                   Cross(a,b,p[v])*Cross(a,b,next)<=0)return false;
+            }
         }
         return true;
     }
-    // Edits are made to private history candidates only. Invalid candidates
-    // are discarded and never replace the current snapshot.
-    internal static void Move(MeshData m,int v,double[] next)
+    internal static void Move(MeshGraph m,int v,double[] next)
     {
-        CheckPoint(m.Points,v,next);
-        Require(MoveAllowed(m,v,next),"移动后有三角形翻转或压平，已还原该点。");
+        if(m.Locked.Contains(v))throw new InvalidOperationException(LockedMessage);
+        if(!MoveAllowed(m,v,next))throw new InvalidOperationException("顶点重合、压在线上或连线相交，已还原该点。");
         m.Points[v]=next;
-        var edges=Edges(m);
-        CheckEdges(m.Points,edges,edges.Keys.Where(e=>e.Has(v)));
     }
-    internal static void Insert(MeshData m,double[] cursor,Edge? snap)
+
+    internal static void Insert(MeshGraph m,double[] cursor,Edge? snap)
     {
         int n=m.Points.Length;
-        Require(n<32767,"此层已达到顶点上限。");
+        if(n>=32767)throw new InvalidOperationException("此层已达到顶点上限。");
         var p=m.Points;
-        var pixel=snap is Edge edge ? Project(cursor,p[edge.A],p[edge.B]):cursor;
-        CheckPoint(p,-1,pixel);
-        var faces=new List<int[]>(m.Triangles.Length+2);
-        int found=0;
-        foreach(var f in m.Triangles)
+        if(snap==null)
+            foreach(var e in m.Lines)
+                if(OnSegment(cursor,p[e.A],p[e.B])){snap=e;break;}
+        var point=snap is Edge edge ? Project(cursor,p[edge.A],p[edge.B]):cursor;
+        CheckPoint(p,-1,point);
+        if(snap is Edge split)
         {
-            int i=0;
-            if(snap.HasValue)
-            {
-                while(i<3&&new Edge(f[i],f[(i+1)%3])!=snap.Value)i++;
-                if(i==3){faces.Add(f);continue;}
-            }
-            else if(!Inside(pixel,p[f[0]],p[f[1]],p[f[2]])){faces.Add(f);continue;}
-            found++;
-            int a=f[i],b=f[(i+1)%3],c=f[(i+2)%3];
-            Require(Cross(p[a],pixel,p[c])>Eps&&Cross(pixel,p[b],p[c])>Eps,
-                "离顶点太近，放大后重试。");
-            faces.Add([a,n,c]);faces.Add([n,b,c]);
-            if(snap==null)
-            {
-                Require(Cross(p[a],p[b],pixel)>Eps,"请直接点击连线加点。");
-                faces.Add([a,b,n]);
-            }
+            m.Lines.Remove(split);
+            m.Lines.Add(new(split.A,n));m.Lines.Add(new(n,split.B));
         }
-        Require(found>0,"请在已有三角面内或连线上加点。");
-        Require(found<=(snap.HasValue?2:1),"加点处有重叠的三角面。");
-        m.Points=[..p,pixel];
-        m.Triangles=faces.ToArray();
+        m.Points=[..p,point];
     }
-    internal static void Flip(MeshData m,Edge e)
+    internal const string LockedMessage="包含锁定点，请先解锁或将其移出选区。";
+    internal static void Delete(MeshGraph m,int v)=>DeleteMany(m,[v]);
+
+    internal static int[] DeleteMany(MeshGraph m,IReadOnlyCollection<int> vertices)
     {
-        int ab=-1,ba=-1,u=-1,v=-1;
-        for(int k=0;k<m.Triangles.Length;k++)
+        if(m.Locked.Overlaps(vertices))throw new InvalidOperationException(LockedMessage);
+        var map=new int[m.Points.Length];
+        foreach(int i in vertices)map[i]=-1;
+        var kept=new List<double[]>(map.Length);
+        for(int i=0;i<map.Length;i++)
         {
-            var f=m.Triangles[k];
-            for(int i=0;i<3;i++)
-            {
-                if(f[i]==e.A&&f[(i+1)%3]==e.B){ab=k;u=f[(i+2)%3];}
-                if(f[i]==e.B&&f[(i+1)%3]==e.A){ba=k;v=f[(i+2)%3];}
-            }
+            if(map[i]<0)continue;
+            map[i]=kept.Count;
+            kept.Add(m.Points[i]);
         }
-        Require(ab>=0&&ba>=0,"请选择两个三角形共用的内部连线。");
-        var p=m.Points;
-        Require(Cross(p[u],p[v],p[e.B])>Eps&&Cross(p[v],p[u],p[e.A])>Eps,
-            "这两个三角形无法组成凸四边形，换边会翻面。");
-        Require(!Edges(m).ContainsKey(new Edge(u,v)),"另一条对角线已经存在。");
-        m.Triangles[ab]=[u,v,e.B];m.Triangles[ba]=[v,u,e.A];
+        HashSet<Edge> Remap(HashSet<Edge> edges)
+        {
+            var result=new HashSet<Edge>();
+            foreach(var e in edges)
+                if(map[e.A]>=0&&map[e.B]>=0)result.Add(new(map[e.A],map[e.B]));
+            return result;
+        }
+        m.Lines=Remap(m.Lines);
+        m.Removed=Remap(m.Removed);
+        m.Locked=m.Locked.Select(i=>map[i]).ToHashSet();
+        m.Points=kept.ToArray();
+        return map;
     }
-    // Follow oriented opposite edges around the removed vertex. An outer
-    // vertex has an open fan. An interior vertex has a closed fan.
-    internal static void Delete(MeshData m,int v)
+
+    // Check the final positions together. Moving one point at a time could
+    // falsely reject a translation into another selected point's old position.
+    internal static void Translate(MeshGraph m,IReadOnlySet<int> selection,double dx,double dy)
     {
-        Require(m.Points.Length>3,"至少需要保留三个点。");
-        var next=new Dictionary<int,int>();
-        var incoming=new HashSet<int>();
-        var keep=new List<int[]>();
-        const string badFan="此处连接了多个网格或无法闭合，请保留这个点。";
-        foreach(var f in m.Triangles)
+        if(selection.Count==0)return;
+        if(m.Locked.Overlaps(selection))throw new InvalidOperationException(LockedMessage);
+        var positions=(double[][])m.Points.Clone();
+        foreach(int i in selection)positions[i]=[m.Points[i][0]+dx,m.Points[i][1]+dy];
+        if(selection.Count==positions.Length)m.Points=positions;
+        else ApplyPositions(m,positions);
+    }
+
+    // Mirrored groups can have three different displacements in one face.
+    // Check the final winding once per triangle, then the full line drawing.
+    private static void ApplyPositions(MeshGraph m,double[][] positions)
+    {
+        const string invalid="移动后会有点重合、连线交叉或翻面，已还原整组选点。";
+        var original=m.Points;
+        var higher=new List<int>?[original.Length];
+        foreach(var e in m.Lines)(higher[e.A]??=[]).Add(e.B);
+        foreach(var e in m.Lines)
         {
-            int i=Array.IndexOf(f,v);
-            if(i<0){keep.Add(f);continue;}
-            int a=f[(i+1)%3],b=f[(i+2)%3];
-            Require(next.TryAdd(a,b)&&incoming.Add(b),badFan);
+            if(higher[e.B]==null)continue;
+            int a=e.A,b=e.B;
+            if(higher[a]!.Count>higher[b]!.Count)(a,b)=(b,a);
+            foreach(int v in higher[a]!)
+            {
+                if(v<=e.B||!m.Lines.Contains(new(b,v)))continue;
+                if(Cross(original[e.A],original[e.B],original[v])*Cross(positions[e.A],positions[e.B],positions[v])<=0)
+                    throw new InvalidOperationException(invalid);
+            }
         }
-        var start=next.Keys.Where(k=>!incoming.Contains(k)).ToArray();
-        Require(next.Count>0&&start.Length<=1,badFan);
-        int at=start.Length==0 ? next.Keys.First():start[0];
-        var ring=new List<int>{at};
-        while(next.Remove(at,out int b))
+        if(HasCollisions(positions,m.Lines))throw new InvalidOperationException(invalid);
+        m.Points=positions;
+    }
+
+    // Sweep overlapping boxes, including isolated points and edges of the
+    // unfinished drawing. This runs on release, not for every pointer event.
+    private static bool HasCollisions(double[][] points,HashSet<Edge> edges)
+    {
+        const double gap=.001; // same squared tolerance as CheckPoint
+        var items=new List<(double Left,double Right,double Low,double High,Edge Pair)>(points.Length+edges.Count);
+        void Add(Edge e)
         {
-            if(b==ring[0])break;
-            ring.Add(b);at=b;
+            var a=points[e.A];var b=points[e.B];
+            items.Add((Math.Min(a[0],b[0]),Math.Max(a[0],b[0]),Math.Min(a[1],b[1]),Math.Max(a[1],b[1]),e));
         }
-        Require(next.Count==0,badFan);
-        var fresh=new HashSet<Edge>();
-        void Add(int a,int b,int c)
+        foreach(var e in edges)Add(e);
+        for(int i=0;i<points.Length;i++)Add(new(i,i));
+        items.Sort((a,b)=>a.Left.CompareTo(b.Left));
+        var active=new List<int>();
+        for(int i=0;i<items.Count;i++)
         {
-            keep.Add([a,b,c]);
-            fresh.Add(new(a,b));fresh.Add(new(b,c));fresh.Add(new(c,a));
+            var current=items[i];
+            var e=current.Pair;
+            var a=points[e.A];var b=points[e.B];
+            for(int j=active.Count-1;j>=0;j--)
+            {
+                var other=items[active[j]];
+                if(other.Right+gap<current.Left)
+                {
+                    active[j]=active[^1];active.RemoveAt(active.Count-1);continue;
+                }
+                if(other.High+gap<current.Low||current.High+gap<other.Low)continue;
+                var f=other.Pair;
+                if(f.Has(e.A)||f.Has(e.B))continue;
+                var c=points[f.A];var d=points[f.B];
+                if(e.A==e.B&&f.A==f.B){if(Dist2(a,c)<=Eps)return true;}
+                else if(e.A==e.B){if(OnSegment(a,c,d))return true;}
+                else if(f.A==f.B){if(OnSegment(c,a,b))return true;}
+                else if(Cross(a,b,c)*Cross(a,b,d)<0&&Cross(c,d,a)*Cross(c,d,b)<0)return true;
+            }
+            active.Add(i);
         }
-        // Clip the best-shaped eligible ear first to avoid long slivers.
+        return false;
+    }
+
+    // The nearest ray on a given side at each endpoint must reach the same
+    // vertex. This keeps Flip local even if other parts are unfinished.
+    private static int NextRay(MeshGraph m,int from,int to,int side)
+    {
+        var a=m.Points[from];var b=m.Points[to];
+        int result=-1;
+        double best=Math.PI;
+        foreach(var e in m.Lines)
+        {
+            if(!e.Has(from))continue;
+            int i=e.Other(from);
+            var p=m.Points[i];
+            double cross=side*Cross(a,b,p);
+            if(cross<=Eps)continue;
+            double angle=Math.Atan2(cross,(b[0]-a[0])*(p[0]-a[0])+(b[1]-a[1])*(p[1]-a[1]));
+            if(angle<best){best=angle;result=i;}
+        }
+        return result;
+    }
+    internal static Edge Flip(MeshGraph m,Edge e)
+    {
+        int a=e.A,b=e.B;
+        int u=NextRay(m,a,b,1),v=NextRay(m,a,b,-1);
+        if(u<0||v<0||u!=NextRay(m,b,a,-1)||v!=NextRay(m,b,a,1))
+            throw new InvalidOperationException("请选择两个三角形共用的内部连线。");
         var p=m.Points;
-        while(ring.Count>=3)
+        if(Cross(p[u],p[v],p[a])*Cross(p[u],p[v],p[b])>=0)
+            throw new InvalidOperationException("这两个三角形无法组成凸四边形。");
+        if(ConnectionError(m,u,v,e) is string error)throw new InvalidOperationException(error);
+        var replacement=new Edge(u,v);
+        m.Lines.Remove(e);m.Lines.Add(replacement);m.Removed.Remove(replacement);
+        return replacement;
+    }
+
+    // A bridge does not bound a face, even when both ends have degree >= 2.
+    // Iterative DFS avoids overflowing the stack on long, thin outlines.
+    internal sealed class Closure
+    {
+        public readonly HashSet<Edge> Bridges=[];
+        public readonly bool[] Open;
+        public readonly int OpenCount;
+        public readonly string? Problem;
+
+        public Closure(MeshGraph mesh)
         {
-            int n=ring.Count,best=-1;
-            double score=0;
-            for(int j=0;j<n;j++)
+            int n=mesh.Points.Length;
+            var neighbours=new List<int>[n];
+            for(int i=0;i<n;i++)neighbours[i]=[];
+            foreach(var e in mesh.Lines)
             {
-                int a=ring[(j+n-1)%n],b=ring[j],c=ring[(j+1)%n];
-                var area=Cross(p[a],p[b],p[c]);
-                if(area<=Eps)continue;
-                double q=area/(Dist2(p[a],p[b])+Dist2(p[b],p[c])+Dist2(p[c],p[a]));
-                if(q<=score)continue;
-                if(ring.Any(k=>k!=a&&k!=b&&k!=c&&Inside(p[k],p[a],p[b],p[c])))continue;
-                best=j;score=q;
+                neighbours[e.A].Add(e.B);
+                neighbours[e.B].Add(e.A);
             }
-            Require(best>=0,"删除后无法补齐邻近三角面，请先移动该点。");
-            Add(ring[(best+n-1)%n],ring[best],ring[(best+1)%n]);
-            ring.RemoveAt(best);
-        }
-        var used=new bool[p.Length];
-        var indices=new HashSet<(int,int)>();
-        foreach(var face in keep)
-        {
-            for(int j=0;j<3;j++)
+            Open=Array.ConvertAll(neighbours,row=>row.Count<2);
+            OpenCount=Open.Count(v=>v);
+            var order=new int[n];var low=new int[n];var next=new int[n];
+            int time=0;
+            var stack=new Stack<(int Vertex,int Parent)>();
+            for(int root=0;root<n;root++)
             {
-                used[face[j]]=true;
-                Require(indices.Add((face[j],face[(j+1)%3])),"删点会使三角面重叠。");
+                if(order[root]!=0)continue;
+                order[root]=low[root]=++time;
+                stack.Push((root,-1));
+                while(stack.TryPeek(out var step))
+                {
+                    var (v,parent)=step;
+                    if(next[v]<neighbours[v].Count)
+                    {
+                        int u=neighbours[v][next[v]++];
+                        if(u==parent)continue;
+                        if(order[u]!=0)low[v]=Math.Min(low[v],order[u]);
+                        else
+                        {
+                            order[u]=low[u]=++time;
+                            stack.Push((u,v));
+                        }
+                        continue;
+                    }
+                    stack.Pop();
+                    if(parent<0)continue;
+                    low[parent]=Math.Min(low[parent],low[v]);
+                    if(low[v]>order[parent])Bridges.Add(new(v,parent));
+                }
             }
+            Problem=n<3?"至少需要三个点围成闭合网格。":
+                OpenCount>0?$"有 {OpenCount} 个红色顶点未闭合，每个点至少需连接两个不同的点。":
+                Bridges.Count>0?$"有 {Bridges.Count} 条红色连线没有围成面，请继续补线。":null;
         }
-        Require(used.Count(k=>!k)==1,"删点会留下孤点或消除一整块网格。");
-        m.Triangles=keep.ToArray();
-        CheckEdges(p,Edges(m),fresh);
-        foreach(var f in m.Triangles)for(int i=0;i<3;i++)if(f[i]>v)f[i]--;
-        m.Points=p.Where((_,i)=>i!=v).ToArray();
     }
 }

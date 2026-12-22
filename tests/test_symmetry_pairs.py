@@ -1,6 +1,7 @@
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 import numpy as np
 from PIL import Image,ImageDraw
 
@@ -40,6 +41,22 @@ class MirrorTests(unittest.TestCase):
         np.testing.assert_array_equal(first[1],second[1][:,[0,2,1]])
         np.testing.assert_array_equal(first[2],second[2])
         np.testing.assert_array_equal(first[3],second[3])
+
+    def test_batch_reuses_only_identical_checked_mirrors(self):
+        p=self.p
+        plan=symmetry.load(p,None)
+        for different in (False,True):
+            opts={'density':.9 if different else .5}
+            expected,stats=symmetry.generate(p,p.lookup,plan,'a',p.image('a'),opts)
+            pending=dict.fromkeys('ab')
+            with patch.object(symmetry.weave,'build',wraps=symmetry.weave.build) as build:
+                symmetry.generate(p,p.lookup,plan,'b',p.image('b'),{'density':.5},pending)
+                actual,result=symmetry.generate(p,p.lookup,plan,'a',p.image('a'),opts,pending)
+            self.assertEqual(build.call_count,2 if different else 1)
+            self.assertFalse(pending)
+            self.assertEqual(stats,result)
+            for before,after in zip(expected,actual):
+                np.testing.assert_array_equal(before,after)
 
     def test_single_visible_channel_change_breaks_pair(self):
         p=self.p
