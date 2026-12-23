@@ -135,7 +135,7 @@ internal sealed partial class Studio : Form
         tips.SetToolTip(density,Profile.ByKey("density").Hint);
         tips.SetToolTip(detail,Profile.ByKey("detail").Hint);
         tips.SetToolTip(limit,Profile.ByKey("limit").Hint);
-        tips.SetToolTip(preview,"当前高亮图层的原画、原网格与新网格对照。无需勾选。");
+        tips.SetToolTip(preview,"在列表或画布按 ↑ / ↓ 切换预览，不改变勾选。");
         tips.SetToolTip(fit,"双击图像可恢复适配。滚轮缩放，按住左键平移。");
         tips.SetToolTip(zoomIn,"放大"); tips.SetToolTip(zoomOut,"缩小");
         open.Click += async (_,_) => await Browse();
@@ -169,16 +169,35 @@ internal sealed partial class Studio : Form
         density.ValueChanged += (_,_) => ChangedSettings();
         detail.ValueChanged += (_,_) => ChangedSettings();
         limit.ValueChanged += (_,_) => ChangedSettings();
+        ConnectNavigation();
         canvas.ZoomChanged += UpdateZoom;
         zoomIn.Click += (_,_) => canvas.Zoom(1.3f);
         zoomOut.Click += (_,_) => canvas.Zoom(1/1.3f);
         fit.Click += (_,_) => canvas.ResetZoom();
-        KeyDown += (_,e) => { if(e.KeyCode==Keys.Escape&&job!=null)Cancel(); };
+        KeyDown += (_,e) =>
+        {
+            if(e.KeyData is (Keys.Up or Keys.Down)&&meshEditor==null&&(canvas.Focused||layers.Focused))
+            {
+                e.SuppressKeyPress=true;
+                if(job==null&&!canvas.Capture&&!layers.Capture)
+                    PreviewAdjacent(e.KeyData==Keys.Up?-1:1);
+                return;
+            }
+            if(e.KeyCode!=Keys.Escape)return;
+            if(job!=null)Cancel();
+            else if(previewDelay.Enabled||automaticPreview!=null)
+            {
+                CancelNavigation();
+                Inform("已取消切层预览，可按 F5 重新生成。");
+            }
+        };
+        KeyUp+=(_,e)=>{if(e.KeyCode==Keys.Space)meshEditor?.ReleaseOriginal();};
+        Deactivate+=(_,_)=>{meshEditor?.ReleaseOriginal();};
         if (!smoke)
         {
             AllowDrop=true;
-            DragEnter += (_,e) => e.Effect=job==null && Dropped(e)!=null ? DragDropEffects.Copy : DragDropEffects.None;
-            DragDrop += async (_,e) => { if(job==null && Dropped(e) is string path) await LoadProject(path); };
+            DragEnter += (_,e) => e.Effect=job==null && meshEditor==null && Dropped(e)!=null ? DragDropEffects.Copy : DragDropEffects.None;
+            DragDrop += async (_,e) => { if(job==null && meshEditor==null && Dropped(e) is string path) await LoadProject(path); };
         }
         FormClosing += (_,e) =>
         {
@@ -207,9 +226,16 @@ internal sealed partial class Studio : Form
         int left=D(narrow?255:w<D(1300)?280:310);
         int locatorWidth=D(narrow?217:w<D(1300)?249:279);
         int right=w-left-locatorWidth-edge*2,body=h-a-f-edge-1;
+        int sidebarHeight=meshEditor==null?body:h-a-edge;
+        sidebar.Visible=meshEditor==null||w-left-edge>=D(604);
+        if(meshEditor!=null)
+        {
+            int x=sidebar.Visible?left+edge:0;
+            meshEditor.SetBounds(x,a+edge,w-x,sidebarHeight);
+        }
         int setupWidth=narrow ? w-left-edge : right;
         header.SetBounds(0,0,w,a);
-        sidebar.SetBounds(0,a+edge,left,body);
+        sidebar.SetBounds(0,a+edge,left,sidebarHeight);
         center.SetBounds(left+edge,a+edge,right,body-s-edge);
         setup.SetBounds(left+edge,a+edge+body-s,setupWidth,s);
         locatorPanel.SetBounds(w-locatorWidth,a+edge,locatorWidth,narrow ? body-s-edge : body);
@@ -234,8 +260,8 @@ internal sealed partial class Studio : Form
         smallLabel.SetBounds(D(10),D(125),left-D(129),D(28));
         smallSize.SetBounds(left-D(113),D(126),D(74),D(26));
         pxLabel.SetBounds(left-D(34),D(125),D(33),D(27));
-        layers.SetBounds(0,D(157),left,Math.Max(1,body-D(222)));
-        saveReady.SetBounds(D(8),body-D(63),left-D(16),D(32));
+        layers.SetBounds(0,D(157),left,Math.Max(1,sidebarHeight-D(222)));
+        saveReady.SetBounds(D(8),sidebarHeight-D(63),left-D(16),D(32));
         listNotice.SetBounds(0,D(165),left,D(43));
         int z=right-D(187);
         previewTitle.SetBounds(D(11),0,z-D(81),D(37));
@@ -357,12 +383,32 @@ internal sealed partial class Studio : Form
                     using var edit=new LayerEditor(chosen,new LayerSetting(profile,"hair"));
                     await CaptureDialog(edit,args[2]);return;
                 }
-                if(!canvas.Original||!canvas.HasImage)throw new InvalidDataException("未显示原图");
+                if(!canvas.HasImage)throw new InvalidDataException("未显示原图");
+                if(mode=="density")
+                {
+                    var start=await StartMesh(chosen,null)??throw new InvalidDataException("未收到局部密度网格");
+                    using var dialog=new DensityDialog(chosen,start,next=>CheckMesh(chosen,next));
+                    await CaptureDialog(dialog,args[2]);return;
+                }
+                if(mode=="navigate")
+                {
+                    await Preview();
+                    var mesh=canvas.ResultMesh??throw new InvalidDataException("首层预览失败");
+                    canvas.Zoom(1.5f);
+                    int percent=canvas.Percent;
+                    var marks=all.Select(it=>it.Picked).ToArray();
+                    int step=chosen==layers.Items.Last()?-1:1;
+                    PreviewAdjacent(step);
+                    if(layers.Current==chosen)throw new InvalidDataException("切层失败");
+                    PreviewAdjacent(-step);
+                    if(layers.Current!=chosen||canvas.ResultMesh!=mesh||canvas.Percent!=percent||
+                        !marks.SequenceEqual(all.Select(it=>it.Picked)))throw new InvalidDataException("切层改变了勾选、网格或视角");
+                }
                 if(mode=="editor")
                 {
-                    var start=await StartMesh(chosen,null)??throw new InvalidDataException("无法打开编辑器");
-                    using var dialog=new MeshEditor(chosen,start,async mesh=>{await CheckMesh(chosen,mesh);return null;});
-                    await CaptureDialog(dialog,args[2]);return;
+                    await EditMesh();
+                    if(meshEditor==null||meshEditor.HasChanges||CanSaveCurrent()||sidebar.Enabled)
+                        throw new InvalidDataException("手动编辑初始状态异常");
                 }
                 if(mode=="fill")
                 {
@@ -387,9 +433,11 @@ internal sealed partial class Studio : Form
                 {
                     var mesh=await StartMesh(chosen,null)??throw new InvalidDataException("未收到编辑网格");
                     var tri=mesh.Triangles.MaxBy(t=>t.Min(i=>t.Where(j=>j!=i).Min(j=>MeshTools.Dist2(mesh.Points[i],mesh.Points[j]))))!;
-                    MeshTools.Insert(mesh,[tri.Average(i=>mesh.Points[i][0]),tri.Average(i=>mesh.Points[i][1])],null);
-                    var validated=await CheckMesh(chosen,mesh);
-                    PinMesh(chosen,validated.Mesh!);
+                    var draft=new MeshDraft(mesh);
+                    draft.Edit(m=>MeshTools.Insert(m,[tri.Average(i=>mesh.Points[i][0]),tri.Average(i=>mesh.Points[i][1])],null));
+                    foreach(int vertex in tri)draft.Edit(m=>MeshTools.Connect(m,vertex,mesh.Points.Length));
+                    var validated=await draft.SaveAsync(data=>CheckMesh(chosen,data))??throw new InvalidDataException("未保存编辑网格");
+                    PinMesh(chosen,validated);
                     if(!manual.ContainsKey(chosen.Id)||!BatchIds(true).Contains(chosen.Id))throw new InvalidDataException("手动网格缺失");
                     var next=all.First(it=>Pending(it)&&it.Name.Contains("刘海"));
                     var test=await RunTask(RequestFor("save",[next.Id],Path.ChangeExtension(args[2],".partial.cmo3")),"核对第一批");
@@ -415,7 +463,7 @@ internal sealed partial class Studio : Form
                     local.Overrides.Remove("hair");
                     ApplySingle(chosen,new(local,"hair"));
                 }
-                if(mode!="original"&&mode!="demo"&&mode!="fill"&&mode!="rebuild")await Preview();
+                if(mode!="original"&&mode!="demo"&&mode!="fill"&&mode!="rebuild"&&mode!="editor"&&mode!="navigate")await Preview();
                 if(mode=="batch")
                 {
                     var other=all.First(x=>x.Safe&&x.Id!=chosen.Id&&x.Name.Contains("刘海"));
@@ -439,6 +487,7 @@ internal sealed partial class Studio : Form
                 g.Clear(BackColor);
                 foreach(Control item in Controls)
                 {
+                    if(!item.Visible)continue;
                     using var part=new Bitmap(item.Width,item.Height);
                     item.DrawToBitmap(part,item.ClientRectangle);
                     g.DrawImageUnscaled(part,item.Location);
@@ -475,7 +524,7 @@ internal sealed partial class Studio : Form
     }
     private async Task Browse()
     {
-        if (job!=null) return;
+        if (job!=null||meshEditor!=null) return;
         using var dialog = new OpenFileDialog { Title="打开 CMO3 工程", Filter="Cubism 工程 (*.cmo3)|*.cmo3", CheckFileExists=true, Multiselect=false };
         if (dialog.ShowDialog(this)==DialogResult.OK) await LoadProject(dialog.FileName);
     }
@@ -593,7 +642,7 @@ internal sealed partial class Studio : Form
     }
     private async Task LoadProject(string path)
     {
-        if (job!=null) return;
+        if (job!=null||meshEditor!=null) return;
         try { path=Path.GetFullPath(path); }
         catch (Exception ex) { Fail(ex.Message); return; }
         if (!File.Exists(path)||!Supported(path))
@@ -605,19 +654,28 @@ internal sealed partial class Studio : Form
         var next=Directory.CreateTempSubdirectory("Weave-");
         try
         {
-        var reply=await RunTask(new Request("scan",path,null,[],next.FullName),"正在读取工程图层…");
+        var reply=await RunTask(new Request("scan",path,null,[],next.FullName,InteractivePreview:true),"正在读取工程图层…");
         if(reply==null || closeRequested) return;
         if(stamp==default || stamp!=Stamp(path)) { Fail("读取期间源工程已被改动，请重新打开。"); return; }
         if(reply.Items==null) { Fail("引擎没有返回图层列表。"); return; }
+        var plan=await PrepareRecovery(path,stamp,reply.Items);
+        if(plan==null)return;
+        if(closeRequested||stamp!=Stamp(path))
+        {
+            if(plan.File!=recovery)plan.File?.Dispose();
+            if(!closeRequested)Fail("源工程已被改动，请重新打开。");
+            return;
+        }
         OpenOverview(reply,next);
         layers.ResetTree();
         single.Clear(); tried.Clear(); written.Clear(); skipped.Clear();
-        manual.Clear(); completed.Clear(); prepared.Clear(); preparedFilters.Clear(); unsaved.Clear();
+        manual.Clear(); completed.Clear(); prepared.Clear(); preparedInfo.Clear(); unsaved.Clear();
         all=reply.Items;
         foreach(var item in all)if(string.IsNullOrWhiteSpace(item.Name)) item.Name=item.Id;
         ReindexClips();
         foreach(var item in all) item.Picked=Pending(item);
         source=path; sourceStamp=stamp; file.Text=Path.GetFileName(source);
+        RestoreRecovery(plan);
         tips.SetToolTip(file,source);
         reportPath=null;
         budget.Text=$"原工程 {reply.Total:N0} 点   ·   已保护 {all.Count(it=>!it.Safe):N0} 层";
@@ -628,6 +686,20 @@ internal sealed partial class Studio : Form
         }
         finally { refreshing=false; }
         RefreshList();
+        if(layers.CanFocus)layers.Focus();
+        if(plan.Layers.Length>0)
+        {
+            if(recovery?.HasLegacyFile==true)
+            {
+                await SaveRecovery();
+                if(closeRequested)return;
+            }
+            layers.SelectedItem=byId[plan.Layers[0].Id];
+            Highlight();
+            await Preview();
+            Inform($"已恢复 {plan.Layers.Length} 层暂存网格。确认后点击「保存工程」写入文件。");
+            return;
+        }
         Inform(warnings.Length>0 ? $"有 {warnings.Length} 条提示，请点击上方「工程提示」查看。" : count>0 ? $"调好参数后点右下角「一键布点剩余 {count:N0} 层」，无需逐层勾选。"
             : all.Length==0 ? "工程内没有可识别的 ArtMesh。" : all.Any(x=>x.CanUnlock)?"点左上「解除保护」多选要重布的图层。":"没有待布层，可检查小图层和 Alpha 阈值，或勾选已有网格重布。");
         }
@@ -663,19 +735,6 @@ internal sealed partial class Studio : Form
         catch(IOException) { return default; }
         catch(UnauthorizedAccessException) { return default; }
     }
-    private async Task Preview()
-    {
-        if(job!=null || layers.Current is not {Safe:true} current) return;
-        var result=await RunTask(RequestFor("preview",[current.Id]),"正在生成图层预览…");
-        if(result==null || closeRequested) return;
-        tried.Add(current.Id);
-        canvas.Original=false;
-        canvas.ShowImage(result.Image);
-        UpdateDesktop();
-        layers.Invalidate();
-        if(result.Stats?.TryGetValue("category",out var active)==true && !single.ContainsKey(current.Id))ShowProfile(active.GetString());
-        Inform(result.Message ?? "滚轮缩放，按住左键拖动，双击恢复适配。");
-    }
     private void Cancel()
     {
         if(job==null || !stop.Enabled) return;
@@ -686,6 +745,7 @@ internal sealed partial class Studio : Form
     private async Task<Reply?> RunTask(Request request,string text)
     {
         if (job!=null) return null;
+        CancelNavigation();
         if(request.Action!="scan" && sourceStamp!=Stamp(request.Source))
         {
             Fail("源工程自打开后发生了变化或已被移走，请重新打开并核对图层。"); return null;
@@ -729,7 +789,12 @@ internal sealed partial class Studio : Form
     }
     protected override void Dispose(bool disposing)
     {
-        if(disposing) { RemoveSession(session); tips.Dispose(); logo.Image?.Dispose(); }
+        if(disposing)
+        {
+            CancelNavigation(); previewDelay.Dispose(); Engine.ClosePreview();
+            recovery?.Dispose();
+            RemoveSession(session); tips.Dispose(); logo.Image?.Dispose();
+        }
         base.Dispose(disposing);
     }
 }

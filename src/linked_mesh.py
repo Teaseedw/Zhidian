@@ -334,13 +334,13 @@ def _glue(project,k,im,base,stats):
     return out,stats
 
 
-def generate(project,lookup,plan,k,im,opts,canvas):
+def generate(project,lookup,plan,k,im,opts,canvas,pending_pairs=None):
     rec=project._records[k]
     if (is_skin(lookup[k]['path']) and opts.get('category','auto') in ('auto','skin')
         and not rec.get('cutout') and opts['profile']['params']['symmetryMode'] in (0,4)):
         paired=_skin(project,lookup,plan,k,im,opts,canvas)
         if paired is not None and not rec.get('gluePins'):return paired
-    mesh,stats=symmetry.generate(project,lookup,plan,k,im,opts)
+    mesh,stats=symmetry.generate(project,lookup,plan,k,im,opts,pending_pairs)
     if rec.get('gluePins'):
         if not rec.get('cutout'):return _glue(project,k,im,mesh,stats)
         # Clipped layers already constrained the rim and pins in one pass.

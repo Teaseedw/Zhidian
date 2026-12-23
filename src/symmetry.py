@@ -223,10 +223,14 @@ def _joint_faces(project,working,targets,axes=""):
     return q[used],faces,np.asarray(list(retained),np.int32).reshape(-1,2),np.array(list(retained.values()))
 
 
-def _pair(project,lookup,plan,key,image,opts):
+def _pair(project,lookup,plan,key,image,opts,pending_pairs):
     a=plan[key]
     peer=a['partner']
     b=plan[peer]
+    if pending_pairs is not None:
+        cached=pending_pairs.pop(key,None)
+        if cached is not None and cached[0]==opts:
+            return cached[1],cached[2]
     other=project.image(peer)
     cutoff=opts.get('alphaThreshold',0)
     if cutoff:
@@ -268,6 +272,13 @@ def _pair(project,lookup,plan,key,image,opts):
                 actual,extra=weave.check(gen,alpha,rec['affine'],uv_map=_uv(rec))
                 if np.max(abs(actual[0]-gen[0]))>.002:
                     raise ValueError('镜像坐标精度不足')
+                if target==peer:
+                    peer_mesh,peer_stats=gen,{**details,**extra}
+            # Both recipients passed their own coverage and UV checks above.
+            # One-to-many matches may use a different partner in reverse.
+            if (pending_pairs is not None and peer in pending_pairs and b.get('partner')==key
+                    and b['leader']==a['leader'] and b['axis']==axis and b['flipped']!=mirror):
+                pending_pairs[peer]=(opts,peer_mesh,peer_stats)
             details.update(extra)
             return gen,details
         except ValueError:
@@ -311,7 +322,7 @@ def _forced(project,lookup,k,im,opts,mode):
     raise ValueError('强制'+name+'对称未通过覆盖或几何检查。可调整方向或 Alpha 阈值。'+last)
 
 
-def generate(project,lookup,plan,k,im,opts):
+def generate(project,lookup,plan,k,im,opts,pending_pairs=None):
     mode=opts.get('profile',{}).get('params',{}).get('symmetryMode',opts.get('symmetryMode',0))
     if type(mode)!=int or mode not in range(5):raise ValueError('不支持此对称模式')
     if 1<=mode<=3:return _forced(project,lookup,k,im,opts,mode)
@@ -320,7 +331,7 @@ def generate(project,lookup,plan,k,im,opts):
     affine=rec['affine']
     info=plan.get(k)
     if info and info.get('partner'):
-        m,s=_pair(project,lookup,plan,k,im,opts)
+        m,s=_pair(project,lookup,plan,k,im,opts,pending_pairs)
         s['type']+=' · 水平镜像'
         return m,s
     if mode==0 and opts.get('alphaThreshold') and not rec.get('cutout'):

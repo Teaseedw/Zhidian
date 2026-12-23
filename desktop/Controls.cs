@@ -125,17 +125,18 @@ internal sealed partial class MeshView : Control
     private bool panning;
     public string Headline { get; set; }="";
     public string Caption { get; set; }="";
+    public bool Original=>ResultMesh==null;
     public bool HasImage => picture != null;
-    public bool Original {get;set;}
     public bool OpenHint { get; set; }
     public event Action? ZoomChanged;
     private readonly Font heading = Ui.Font(14f,true);
-    private float FitScale => picture == null ? 1 : Math.Max(.01f, Math.Min(
+    private float FitScale => picture == null ? 1 : !Locator?PreviewFit:Math.Max(.01f, Math.Min(
         (Width-this.D(28))/(float)picture.Width,(Height-this.D(28))/(float)picture.Height));
     public int Percent => (int)Math.Round(factor*FitScale*100);
     public MeshView()
     {
-        SetStyle(ControlStyles.ResizeRedraw|ControlStyles.OptimizedDoubleBuffer|ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint,true);
+        SetStyle(ControlStyles.ResizeRedraw|ControlStyles.OptimizedDoubleBuffer|ControlStyles.UserPaint|
+            ControlStyles.AllPaintingInWmPaint|ControlStyles.SupportsTransparentBackColor,true);
         BackColor=Ui.Stage;
         Font=Ui.Font(9.5f);
         PointerWheel.ZoomAtCursor(this,Zoom);
@@ -143,12 +144,12 @@ internal sealed partial class MeshView : Control
     }
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { picture?.Dispose(); marker?.Dispose(); heading.Dispose(); }
+        if (disposing) { ClearScaledArt(); picture?.Dispose(); filtered?.Dispose(); marker?.Dispose(); heading.Dispose(); }
         base.Dispose(disposing);
     }
     public void ShowImage(Bitmap? image)
     {
-        picture?.Dispose(); picture=image; ResetZoom();
+        ClearScaledArt(); picture?.Dispose(); picture=image; ResetZoom();
         Cursor = image==null ? OpenHint ? Cursors.Hand : Cursors.Default : Cursors.Hand;
     }
     public void ResetZoom()
@@ -158,17 +159,18 @@ internal sealed partial class MeshView : Control
     private void Clamp()
     {
         if (picture==null) return;
-        var mx = Math.Max(0,(picture.Width*FitScale*factor-Width)/2+this.D(16));
-        var my = Math.Max(0,(picture.Height*FitScale*factor-Height)/2+this.D(16));
+        var mx=Math.Max(0,((Locator?picture.Width:frame.Width)*FitScale*factor-(Locator?Width:PaneWidth))/2+this.D(16));
+        var my=Math.Max(0,((Locator?picture.Height:frame.Height)*FitScale*factor-(Locator?Height:PaneHeight))/2+this.D(16));
         ox=Math.Clamp(ox,-mx,mx); oy=Math.Clamp(oy,-my,my);
     }
     public void Zoom(float scale,Point? anchor=null)
     {
         if (picture==null) return;
         var old=factor;
-        factor=Math.Clamp(old*scale,.5f,Math.Max(Locator?64:12,4/FitScale));
-        var dx=(anchor?.X??Width/2)-Width/2;
-        var dy=(anchor?.Y??Height/2)-Height/2;
+        factor=Locator?Math.Clamp(old*scale,.5f,Math.Max(64,4/FitScale)):
+            Math.Clamp(old*scale,Math.Min(.5f,1/FitScale),Math.Max(24,48/FitScale));
+        var offset=anchor is not Point p?Point.Empty:Locator?new Point(p.X-Width/2,p.Y-Height/2):PreviewOffset(p);
+        int dx=offset.X,dy=offset.Y;
         ox=dx-(dx-ox)*factor/old; oy=dy-(dy-oy)*factor/old;
         Clamp(); Invalidate(); ZoomChanged?.Invoke();
     }
@@ -189,6 +191,7 @@ internal sealed partial class MeshView : Control
     {
         if (picture!=null && e.Button==MouseButtons.Left)
         {
+            if(!Locator)Focus();
             drag=e.Location; Capture=true; panning=true; Cursor=Cursors.SizeAll;
         }
         base.OnMouseDown(e);
@@ -211,32 +214,17 @@ internal sealed partial class MeshView : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         var g=e.Graphics;
-        g.Clear(BackColor);
+        // OnPaintBackground composites translucent canvas colors over the parent panel.
         if (picture != null)
         {
+            if(!Locator){DrawPreview(g,e.ClipRectangle);return;}
             var w = picture.Width*FitScale*factor; var h=picture.Height*FitScale*factor;
             var rect=new RectangleF((Width-w)/2+ox,(Height-h)/2+oy,w,h);
             g.InterpolationMode=InterpolationMode.HighQualityBicubic;
             g.PixelOffsetMode=PixelOffsetMode.HighQuality;
-            if(Locator)g.FillRectangle(Brushes.White,rect);
-            else if(Original)
-            {
-                // Restrict the transparency grid to the image bounds.
-                int size=Math.Max(4,this.D(10));
-                using var patch=new Bitmap(size*2,size*2);
-                using(var tile=Graphics.FromImage(patch))
-                {
-                    tile.Clear(Ui.CheckerLight);
-                    using var shade=new SolidBrush(Ui.CheckerDark);
-                    tile.FillRectangle(shade,0,0,size,size);
-                    tile.FillRectangle(shade,size,size,size,size);
-                }
-                using var surface=new TextureBrush(patch);
-                g.FillRectangle(surface,rect);
-            }
+            g.FillRectangle(Brushes.White,rect);
             g.DrawImage(picture,rect);
-            if(Locator)DrawMarker(g,rect);
-            else if(Original)g.DrawRectangle(Pens.DimGray,rect.X,rect.Y,rect.Width,rect.Height);
+            DrawMarker(g,rect);
             return;
         }
         if(Locator)
@@ -244,6 +232,7 @@ internal sealed partial class MeshView : Control
             Ui.Draw(g,ClientRectangle,Headline,Font,Ui.Dim,TextFormatFlags.HorizontalCenter);
             return;
         }
+        g.Clear(Ui.Stage);
         g.SmoothingMode=SmoothingMode.AntiAlias;
         int cx=Width/2, cy=Height/2-this.D(38);
         if (Height>this.D(180))

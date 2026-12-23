@@ -49,6 +49,72 @@ class ManualTest(unittest.TestCase):
         edited['triangles'] = [[1,2,3], [3,0,1]]
         self.assertEqual(self.check(edited)[1]['points'], 4)
 
+    def test_closed_outline_and_explicit_diagonal(self):
+        outline = [[0,1],[1,2],[2,3],[3,0]]
+        for added in ([], [[0,2]], [[1,3]]):
+            data = dict(self.data, triangles=[], segments=outline+added)
+            mesh, stats = self.check(data)
+            self.assertEqual(stats['faces'], 2)
+            edges = set(map(tuple,manual.weave.edgelist(mesh[1])[0]))
+            self.assertTrue(all(tuple(sorted(e)) in edges for e in data['segments']))
+            verified = manual.pack(mesh,self.im.size)
+            self.assertNotIn('segments',verified)
+            self.assertEqual(verified,manual.pack(self.check(verified)[0],self.im.size))
+
+    def test_deleted_diagonal_is_not_recreated(self):
+        outline = [[0,1],[1,2],[2,3],[3,0]]
+        for erased, alternate in (([0,2], (1,3)), ([3,1], (0,2))):
+            data = dict(self.data,triangles=[],segments=outline,removedSegments=[erased])
+            mesh, _ = self.check(data)
+            edges = set(map(tuple,manual.weave.edgelist(mesh[1])[0]))
+            self.assertIn(alternate,edges)
+            self.assertNotIn(tuple(sorted(erased)),edges)
+            self.assertNotIn('removedSegments',manual.pack(mesh,self.im.size))
+        self.reject('替代连线',triangles=[],segments=outline,removedSegments=[[0,2],[1,3]])
+        self.reject('同时',triangles=[],segments=outline,removedSegments=[[1,0]])
+        self.reject('无效',triangles=[],segments=outline,removedSegments=[[0,9]])
+        self.reject('只适用于',removedSegments=[[0,1]])
+
+    def test_free_point_and_split_edge(self):
+        data = dict(self.data, triangles=[], points=self.data['points']+[[12,6],[10,-1]],
+                    segments=[[0,5],[5,1],[1,2],[2,3],[3,0],[4,1],[4,2]])
+        mesh, stats = self.check(data)
+        self.assertEqual(stats['points'],6)
+        self.assertEqual(set(mesh[1].flatten()),set(range(6)))
+        self.assertTrue({(0,5),(1,5),(1,4),(2,4)} <= set(map(tuple,manual.weave.edgelist(mesh[1])[0])))
+
+    def test_open_or_invalid_segments(self):
+        outline = [[0,1],[1,2],[2,3],[3,0]]
+        self.reject('闭合',triangles=[],segments=outline[:-1])
+        self.reject('闭合',triangles=[],points=self.data['points']+[[5,5]],segments=outline)
+        self.reject('交叉',triangles=[],segments=outline+[[0,2],[1,3]])
+        self.reject('重叠',triangles=[],segments=outline+[[0,4],[4,2]],points=self.data['points']+[[10,-1]])
+        self.reject('穿过',triangles=[],segments=outline+[[0,2],[1,4],[3,4]],points=self.data['points']+[[10,5]])
+        for extra in ([[1,0]],[[1,1]],[[0,5]],[[False,1]],[[None,2]],[[1,2,3]]):
+            with self.assertRaises(ValueError):
+                self.check(dict(self.data,triangles=[],segments=outline+extra))
+        self.reject('单独',segments=outline)
+
+    def test_disconnected_regions_and_transparent_hole(self):
+        islands = Image.new('RGBA',(20,10))
+        islands.paste('white',(0,0,6,10))
+        islands.paste('white',(14,0,20,10))
+        loops = [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4]]
+        data = dict(self.data,triangles=[],segments=loops,
+                    points=[[0,0],[6,0],[6,10],[0,10],[14,0],[20,0],[20,10],[14,10]])
+        mesh, _ = self.check(data,islands)
+        self.assertEqual(len(mesh[1]),4)
+        for face in mesh[1]:
+            self.assertTrue(max(face)<4 or min(face)>=4)
+        with self.assertRaisesRegex(ValueError,'连线'):
+            self.check(dict(data,segments=loops+[[1,4]]),islands)
+        ring = self.im.copy()
+        ring.paste((0,0,0,0),(5,3,15,7))
+        data['points'] = self.data['points']+[[5,3],[15,3],[15,7],[5,7]]
+        mesh, _ = self.check(data,ring)
+        self.assertEqual(len(mesh[1]),8)
+        self.assertTrue(all(min(face)<4 for face in mesh[1]))
+
     def test_malformed(self):
         self.reject('尺寸', width=19)
         for i in (True, -1, 2.2, 9, '2', None):

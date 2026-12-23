@@ -1,43 +1,65 @@
 using System.Drawing.Drawing2D;
 using Edge = PointStudio.MeshTools.Edge;
+using static PointStudio.Hotkeys;
 
 namespace PointStudio;
 
-internal sealed class MeshEditor:Form
+internal sealed class MeshEditor:UserControl
 {
-    private readonly Func<MeshData,Task<string?>> validate;
+    private readonly Func<MeshData,Task<MeshData>> validate;
+    private readonly Label title=Caption(10f,true), draftState=Caption(9f,true), saveNote=Caption(8.5f);
     private readonly MeshSurface surface;
     private readonly Panel tools=new(){BackColor=Ui.Header};
     private readonly Panel footer=new(){BackColor=Ui.Panel};
     private readonly Label stats=Caption(9f,true), zoom=Caption(), hint=Caption(), status=Caption();
     private readonly RadioButton[] modes;
+    private readonly CheckBox snap=new(){Text=EditorCaption(MeshAction.Snap),Checked=true,Cursor=Cursors.Hand};
+    private readonly ComboBox mirror=Options(EditorCaption(MeshAction.Mirror,"关闭镜像"),
+        EditorCaption(MeshAction.Mirror,"左右镜像"),EditorCaption(MeshAction.Mirror,"上下镜像"));
+    private readonly string lockText=EditorCaption(MeshAction.Lock,"锁定选点"),unlockText=EditorCaption(MeshAction.Lock,"解锁选点");
+    private readonly ActionButton axis=new("选点设轴"),lockPoints=new(""),unlock=new("全部解锁");
+    private static ComboBox Options(params string[] labels)
+    {
+        var combo=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,FlatStyle=FlatStyle.Flat,BackColor=Ui.Panel};
+        combo.Items.AddRange(labels);combo.SelectedIndex=0;
+        return combo;
+    }
     private readonly ToolTip tips=new(){AutoPopDelay=14000};
-    private readonly ActionButton undo=new("撤销"), redo=new("重做"), minus=new("−"), plus=new("+"), fit=new("适配");
-    private readonly ActionButton cancel=new("取消"), apply=new("应用到本层",Tone.Primary);
-    private static readonly string[] Hints=[
-        "拖动顶点调整位置，翻面或交叉会自动还原。选中顶点后可用删除快捷键。",
-        "单击三角面加点。靠近连线时，橙色圆点会吸附在线上，并同时拆分相邻面。",
-        "单击顶点删除并重新连面。请保留轮廓和尖角需要的支撑点。",
-        "单击相邻三角形的共用边，切换为另一条对角线。仅限凸四边形。"];
-    private bool busy;
-    public MeshData Result {get;private set;}
+    private readonly ActionButton undo=new(EditorCaption(MeshAction.Undo)),redo=new(EditorCaption(MeshAction.Redo)),
+        minus=new("−"),plus=new("+"),fit=new(EditorCaption(MeshAction.Fit,"适配"));
+    private readonly ActionButton cancel=new("取消编辑"), save=new("保存修改",Tone.Primary);
+    private static readonly (MeshAction Action,string Hint)[] Modes=[
+        (MeshAction.Move,"拖动顶点移动，拖动空白处圈选。按住 Ctrl 可增减选中的点。"),
+        (MeshAction.Lasso,"按住左键自由圈选，松开自动闭合。Shift 追加。拖动选点可整组移动。"),
+        (MeshAction.Add,"单击加点，靠近顶点可复用，靠近边可拆分。Shift 暂停吸附。"),
+        (MeshAction.Draw,"逐点绘制并连线，点击起点闭合。右键或 Esc 结束。"),
+        (MeshAction.Connect,"依次点击已有顶点连续连线，点击起点闭合。右键单击或 Esc 结束。"),
+        (MeshAction.DeletePoint,"单击删除顶点和相连的边。"),
+        (MeshAction.DeleteEdge,"单击高亮的边，只删除这条边并保留两端顶点。"),
+        (MeshAction.Flip,"单击相邻三角形的共用边，切换为另一条对角线。仅限凸四边形。")];
+    public bool HasChanges=>surface.Draft.HasChanges;
+    public bool Saving=>surface.Draft.Saving;
+    public event Action<MeshData>? Saved;
+    public event Action? Cancelled;
     private static Label Caption(float size=9f,bool bold=false)=>new(){
         AutoSize=false,AutoEllipsis=true,TextAlign=ContentAlignment.MiddleLeft,
         Font=Ui.Font(size,bold),ForeColor=Ui.Ink,UseMnemonic=false};
-    public MeshEditor(Layer layer,MeshData mesh,Func<MeshData,Task<string?>> validate)
+    public MeshEditor(Layer layer,MeshData mesh,Func<MeshData,Task<MeshData>> validate,Color background)
     {
         this.validate=validate;
-        Result=mesh.Clone();
         AutoScaleMode=AutoScaleMode.None;
-        Text="手动编辑网格   ·   "+layer.Display+"   /   "+layer.Id;
-        Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        StartPosition=FormStartPosition.CenterParent;ShowInTaskbar=false;KeyPreview=true;
-        Font=Ui.Font();ForeColor=Ui.Ink;BackColor=Ui.Line;DoubleBuffered=true;
-        surface=new MeshSurface(mesh.Clone(),layer.Original);
-        modes=new[]{"移点","加点","删点","换边"}.Select((title,i)=>
+        Font=Ui.Font();ForeColor=Ui.Ink;BackColor=Ui.Panel;DoubleBuffered=true;
+        title.Text="手动编辑   /   "+layer.Display;
+        tips.SetToolTip(title,layer.Path+"\r\n"+layer.Id);
+        draftState.TextAlign=ContentAlignment.MiddleRight;
+        surface=new MeshSurface(mesh,layer.Original){BackColor=background};
+        modes=Modes.Select(tool=>
         {
-            var key=Hotkeys.EditorLabel(i);
-            var button=new RadioButton {Text=key.Length<=2?title+"  "+key:title,Appearance=Appearance.Button,FlatStyle=FlatStyle.Flat,
+            var key=EditorLabel(tool.Action);
+            var help=tool.Hint;
+            if(tool.Action is MeshAction.Lasso or MeshAction.DeletePoint)
+                help+="  "+EditorCaption(MeshAction.DeleteSelected,"批量删除");
+            var button=new RadioButton {Text=EditorCaption(tool.Action),Appearance=Appearance.Button,FlatStyle=FlatStyle.Flat,
                 BackColor=Ui.Header,ForeColor=Ui.Ink,Cursor=Cursors.Hand,TextAlign=ContentAlignment.MiddleCenter};
             button.FlatAppearance.BorderColor=Ui.Line;
             button.FlatAppearance.CheckedBackColor=Ui.Accent;
@@ -46,74 +68,121 @@ internal sealed class MeshEditor:Form
                 button.ForeColor=button.Checked?Color.White:Ui.Ink;
                 button.FlatAppearance.MouseOverBackColor=button.Checked?Ui.Accent:Ui.Highlight;
                 if(!button.Checked)return;
-                surface.SetMode(i);
-                hint.Text=Hints[i];
+                surface.SetMode(tool.Action);
+                hint.Text=help;
                 tips.SetToolTip(hint,hint.Text);
                 UpdateView();
             };
-            tips.SetToolTip(button,key+"    "+Hints[i]);
+            tips.SetToolTip(button,key+"    "+help);
             return button;
         }).ToArray();
         tools.Controls.AddRange(modes);
-        tools.Controls.AddRange([undo,redo,minus,plus,zoom,fit,stats]);
-        footer.Controls.AddRange([status,cancel,apply]);
-        Controls.AddRange([tools,hint,surface,footer]);
-        hint.BackColor=Ui.Panel;hint.Padding=new Padding(this.D(12),0,0,0);
+        tools.Controls.AddRange([title,draftState,undo,redo,minus,plus,zoom,fit,stats,hint]);
+        tools.Controls.AddRange([snap,mirror,axis,lockPoints,unlock]);
+        tips.SetToolTip(snap,"加点和连线时吸附到已有顶点。按住 Shift 暂停吸附。    "+EditorLabel(MeshAction.Snap));
+        tips.SetToolTip(mirror,"在本层同步编辑两侧，切换方向时恢复图层中轴。    "+EditorLabel(MeshAction.Mirror));
+        tips.SetToolTip(axis,"用选中的一个点或两个点的中点设置对称轴。");
+        tips.SetToolTip(lockPoints,"本次编辑中防止选中的顶点被移动或删除。    "+EditorLabel(MeshAction.Lock));
+        tips.SetToolTip(unlock,"解除本次编辑中的所有顶点锁定。");
+        snap.CheckedChanged+=(_,_)=>surface.SetSnap(snap.Checked);
+        mirror.SelectedIndexChanged+=(_,_)=>surface.SetMirror(mirror.SelectedIndex-1);
+        axis.Click+=(_,_)=>surface.SetAxis();
+        lockPoints.Click+=(_,_)=>surface.ToggleLocks();
+        unlock.Click+=(_,_)=>surface.ToggleLocks(true);
+        footer.Controls.AddRange([status,saveNote,cancel,save]);
+        Controls.AddRange([tools,surface,footer]);
+        hint.BackColor=Ui.Panel;
         zoom.TextAlign=ContentAlignment.MiddleCenter;stats.TextAlign=ContentAlignment.MiddleRight;
-        tips.SetToolTip(undo,"撤销上次操作    "+Hotkeys.EditorLabel(5));tips.SetToolTip(redo,"重做    "+Hotkeys.EditorLabel(6));
-        tips.SetToolTip(fit,"适配画布    "+Hotkeys.EditorLabel(8));tips.SetToolTip(plus,"放大");tips.SetToolTip(minus,"缩小");
-        tips.SetToolTip(apply,"检查翻面、空面及原图覆盖，校验通过后应用。另存工程时写入网格。");
+        tips.SetToolTip(undo,"撤销上次操作    "+EditorLabel(MeshAction.Undo));tips.SetToolTip(redo,"重做    "+EditorLabel(MeshAction.Redo));
+        tips.SetToolTip(fit,"适配画布    "+EditorLabel(MeshAction.Fit));tips.SetToolTip(plus,"放大");tips.SetToolTip(minus,"缩小");
+        tips.SetToolTip(save,"网格须覆盖有效原画。闭合后自动划分三角面，保留手动连线。校验通过后应用到本层。");
+        tips.SetToolTip(cancel,"放弃这次编辑，恢复进入编辑前的预览。");
         undo.Click+=(_,_)=>surface.History(-1);redo.Click+=(_,_)=>surface.History(1);
         minus.Click+=(_,_)=>surface.Zoom(1/1.25f);plus.Click+=(_,_)=>surface.Zoom(1.25f);
         fit.Click+=(_,_)=>surface.Fit();
-        apply.Click+=async(_,_)=>await ApplyChanges();
-        cancel.Click+=(_,_)=>DialogResult=DialogResult.Cancel;
+        save.Click+=async(_,_)=>await SaveChanges();
+        cancel.Click+=(_,_)=>CancelEdit();
         surface.Changed+=UpdateView;
         surface.Feedback+=Notify;
         modes[0].Checked=true;
-        var work=Screen.FromPoint(Cursor.Position).WorkingArea;
-        MinimumSize=new Size(Math.Min(work.Width,this.D(740)),Math.Min(work.Height,this.D(435)));
-        ClientSize=new Size(Math.Min(work.Width-this.D(45),this.D(1020)),Math.Min(work.Height-this.D(80),this.D(740)));
         Resize+=(_,_)=>Arrange();
-        DpiChanged+=(_,_)=>BeginInvoke(Arrange);
-        KeyDown+=OnShortcut;
-        KeyUp+=(_,e)=>{if(e.KeyCode==Keys.Space){surface.ShowOriginal(false);e.SuppressKeyPress=true;}};
-        Deactivate+=(_,_)=>surface.ShowOriginal(false);
-        FormClosing+=(_,e)=>{if(busy)e.Cancel=true;};
-        Shown+=(_,_)=>{surface.Focus();surface.Fit();};
+        DpiChangedAfterParent+=(_,_)=>Arrange();
         Arrange();
-        UpdateView();
         Notify(surface.HasPicture?"滚轮缩放    右键或中键平移    按住空格查看原画":"未找到图层原画，当前仅显示网格。",!surface.HasPicture);
     }
     private void Arrange()
     {
-        if(WindowState==FormWindowState.Minimized)return;
         int D(int n)=>this.D(n);
         int w=ClientSize.Width,h=ClientSize.Height;
-        bool compact=w<D(890);
-        int step=D(compact?68:78), x=D(10);
-        tools.SetBounds(0,0,w,D(46));
-        foreach(var button in modes){button.SetBounds(x,D(8),step-D(3),D(30));x+=step;}
-        x+=D(8);
-        undo.SetBounds(x,D(7),D(52),D(32));
-        redo.SetBounds(x+D(54),D(7),D(52),D(32));
-        int z=w-D(194);
-        stats.SetBounds(x+D(110),0,Math.Max(1,z-x-D(120)),D(46));
-        minus.SetBounds(z,D(7),D(30),D(32));zoom.SetBounds(z+D(30),0,D(62),D(46));
-        plus.SetBounds(z+D(92),D(7),D(30),D(32));fit.SetBounds(z+D(124),D(7),D(60),D(32));
-        hint.SetBounds(0,D(46)+1,w,D(32));
-        surface.SetBounds(0,D(78)+2,w,Math.Max(1,h-D(135)-3));
-        footer.SetBounds(0,h-D(57),w,D(57));
-        status.SetBounds(D(12),D(2),Math.Max(1,w-D(262)),D(53));
-        cancel.SetBounds(w-D(238),D(10),D(90),D(37));
-        apply.SetBounds(w-D(140),D(10),D(128),D(37));
+        int gap=D(4),left=D(10),right=w-D(12);
+        int TextWidth(string text)=>TextRenderer.MeasureText(text,Font,Size.Empty,
+            TextFormatFlags.NoPadding|TextFormatFlags.SingleLine).Width;
+        int ButtonWidth(Control c)=>TextWidth(c.Text)+D(16);
+        int fitWidth=Math.Max(D(60),ButtonWidth(fit)),z=right-fitWidth-D(124);
+        title.SetBounds(D(12),0,Math.Max(1,z-D(267)),D(38));
+        stats.SetBounds(z-D(248),0,D(136),D(38));
+        draftState.SetBounds(z-D(110),0,D(98),D(38));
+        minus.SetBounds(z,D(4),D(30),D(30));zoom.SetBounds(z+D(30),0,D(62),D(38));
+        plus.SetBounds(z+D(92),D(4),D(30),D(30));fit.SetBounds(z+D(124),D(4),fitWidth,D(30));
+
+        // Keep configured shortcuts visible. Give the history buttons space
+        // beside the hint when they cannot fit beside the editing modes.
+        int x=left,y=D(42);
+        void NextRow(){x=left;y+=D(36);}
+        void Place(Control c,int width)
+        {
+            if(x!=left&&x+width>right)NextRow();
+            int offset=c is ComboBox?D(3):c is RadioButton?D(1):0;
+            c.SetBounds(x,y+offset,width,D(32)-offset*2);
+            x+=width+gap;
+        }
+        int undoWidth=ButtonWidth(undo),redoWidth=ButtonWidth(redo);
+        int historyX=right-undoWidth-gap-redoWidth;
+        int modesWidth=modes.Sum(ButtonWidth)+(modes.Length-1)*gap;
+        bool compact=left+modesWidth+D(10)>historyX;
+        int extra=Math.Clamp(((compact?right:historyX-D(10))-left-modesWidth)/modes.Length,0,D(22));
+        foreach(var button in modes)Place(button,ButtonWidth(button)+extra);
+        NextRow();
+        Place(snap,snap.GetPreferredSize(Size.Empty).Width+D(2));
+        Place(mirror,mirror.Items.Cast<string>().Max(TextWidth)+D(32));
+        Place(axis,ButtonWidth(axis));
+        Place(lockPoints,Math.Max(TextWidth(lockText),TextWidth(unlockText))+D(16));
+        Place(unlock,ButtonWidth(unlock));
+        int hintY=y+D(40);
+        hint.Padding=new Padding(D(12),0,compact?w-historyX+D(6):D(12),0);
+        hint.SetBounds(0,hintY,w,D(36));
+        int historyY=compact?hintY+D(2):D(42);
+        undo.SetBounds(historyX,historyY,undoWidth,D(32));
+        redo.SetBounds(right-redoWidth,historyY,redoWidth,D(32));
+        tools.SetBounds(0,0,w,hint.Bottom);
+        footer.SetBounds(0,h-D(64),w,D(64));
+        surface.SetBounds(0,tools.Bottom+1,w,Math.Max(1,footer.Top-tools.Bottom-2));
+        status.SetBounds(D(12),D(3),Math.Max(1,w-D(238)),D(30));
+        saveNote.SetBounds(D(12),D(32),Math.Max(1,w-D(238)),D(25));
+        cancel.SetBounds(w-D(214),D(13),D(91),D(38));
+        save.SetBounds(w-D(114),D(13),D(102),D(38));
         UpdateView();
     }
     private void UpdateView()
     {
         var m=surface.Mesh;
-        undo.Enabled=surface.CanUndo;redo.Enabled=surface.CanRedo;
-        stats.Text=stats.Width<this.D(154)?$"{m.Points.Length:N0} 点":$"{m.Points.Length:N0} 点    {m.Triangles.Length:N0} 面";
+        undo.Enabled=surface.Draft.CanUndo;redo.Enabled=surface.Draft.CanRedo;
+        axis.Enabled=mirror.SelectedIndex>0&&surface.SelectionCount is 1 or 2;
+        lockPoints.Enabled=surface.SelectionCount>0;
+        lockPoints.Text=surface.SelectionLocked?unlockText:lockText;
+        unlock.Enabled=m.Locked.Count>0;
+        var problem=surface.Draft.Closure.Problem;
+        save.Enabled=HasChanges&&!Saving&&problem==null;
+        string note=problem??"网格须覆盖有效原画。「保存修改」应用到本层，点击「保存工程」后写入文件。";
+        if(saveNote.Text!=note)
+        {
+            saveNote.Text=note;
+            saveNote.ForeColor=problem==null?Ui.Dim:Ui.Hex("AC3325");
+            tips.SetToolTip(saveNote,note);
+        }
+        draftState.Text=Saving?"正在校验…":HasChanges?"草稿未保存":"暂无修改";
+        draftState.ForeColor=HasChanges?Ui.Hex("A34710"):Ui.Dim;
+        stats.Text=surface.SelectionCount>1?$"已选 {surface.SelectionCount:N0} / {m.Points.Length:N0} 点":$"{m.Points.Length:N0} 点    {m.Lines.Count:N0} 边";
         zoom.Text=$"{surface.Percent}%";
     }
     private void Notify(string message,bool error)
@@ -121,54 +190,72 @@ internal sealed class MeshEditor:Form
         status.Text=message;status.ForeColor=error?Ui.Hex("AC3325"):Ui.Dim;
         tips.SetToolTip(status,message);
     }
-    private async Task ApplyChanges()
+    public void FocusCanvas()=>surface.Focus();
+    public void ReleaseOriginal()=>surface.ShowOriginal(false);
+    private void CancelEdit()
     {
-        if(busy||surface.Dragging)return;
-        surface.ShowOriginal(false);
-        busy=true;
-        tools.Enabled=surface.Enabled=apply.Enabled=cancel.Enabled=false;
-        Notify("正在检查三角面、连线和原图覆盖…",false);
-        var edit=surface.Mesh.Clone();
-        string? problem;
-        try{problem=await validate(edit);}
-        catch(Exception e){problem=e.Message;}
-        finally{busy=false;tools.Enabled=surface.Enabled=apply.Enabled=cancel.Enabled=true;}
-        if(problem!=null)
+        if(Saving)return;
+        if(HasChanges&&MessageBox.Show(this,"放弃本次手动修改？图层会恢复到进入编辑前的状态。",
+            "草稿未保存",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+        Cancelled?.Invoke();
+    }
+    private async Task SaveChanges()
+    {
+        if(Saving||!HasChanges||surface.Dragging)return;
+        ReleaseOriginal();
+        tools.Enabled=surface.Enabled=save.Enabled=cancel.Enabled=false;
+        Notify("正在划分三角面并检查网格…",false);
+        MeshData? result;
+        try
         {
-            Notify(problem+"  可撤销上次操作后重试。",true);
+            var check=surface.Draft.SaveAsync(validate);
+            UpdateView();
+            result=await check;
+        }
+        catch(Exception e)
+        {
+            tools.Enabled=surface.Enabled=cancel.Enabled=true;
+            UpdateView();
+            Notify("校验失败，草稿已保留。"+e.Message,true);
             surface.Focus();
             return;
         }
-        Result=edit;DialogResult=DialogResult.OK;
+        if(result!=null)Saved?.Invoke(result);
     }
-    private void OnShortcut(object? sender,KeyEventArgs e)
+    protected override bool ProcessCmdKey(ref Message msg,Keys key)
     {
-        if(busy)return;
-        if(e.KeyCode==Keys.Escape)
+        if(Saving)return base.ProcessCmdKey(ref msg,key);
+        if(key==Keys.Escape)
         {
             if(surface.Dragging)surface.StopDrag();
-            else DialogResult=DialogResult.Cancel;
+            else if(!surface.CancelSelection())CancelEdit();
+            return true;
         }
-        else if(e.KeyCode==Keys.Space)surface.ShowOriginal(true);
-        else if(surface.Dragging)return;
-        else switch(Hotkeys.EditorAction(e.KeyData))
+        if(key==Keys.Space){surface.ShowOriginal(true);return true;}
+        if(surface.Dragging)return base.ProcessCmdKey(ref msg,key);
+        var action=EditorAction(key);
+        int tool=Array.FindIndex(Modes,m=>m.Action==action);
+        if(tool>=0){modes[tool].Checked=true;return true;}
+        switch(action)
         {
-            case 0:modes[0].Checked=true;break;
-            case 1:modes[1].Checked=true;break;
-            case 2:modes[2].Checked=true;break;
-            case 3:modes[3].Checked=true;break;
-            case 4:surface.DeleteSelected();break;
-            case 5:surface.History(-1);break;
-            case 7:
-            case 6:surface.History(1);break;
-            case 8:case 9:surface.Fit();break;
-            default:return;
+            case MeshAction.Snap:snap.Checked=!snap.Checked;break;
+            case MeshAction.Mirror:mirror.SelectedIndex=(mirror.SelectedIndex+1)%mirror.Items.Count;break;
+            case MeshAction.Lock:surface.ToggleLocks();break;
+            case MeshAction.DeleteSelected:surface.DeleteSelected();break;
+            case MeshAction.Undo:surface.History(-1);break;
+            case MeshAction.Redo:case MeshAction.AltRedo:surface.History(1);break;
+            case MeshAction.Fit:case MeshAction.AltFit:surface.Fit();break;
+            default:
+                if(key is (Keys.Control|Keys.S) or (Keys.Control|Keys.Shift|Keys.S))
+                    Notify("请先点击「保存修改」或「取消编辑」，再保存工程。",false);
+                else return base.ProcessCmdKey(ref msg,key);
+                break;
         }
-        e.Handled=true;e.SuppressKeyPress=e.KeyCode!=Keys.Space;
+        return true;
     }
     protected override void Dispose(bool disposing)
     {
-        if(disposing)tips.Dispose();
+        if(disposing){tips.Dispose();}
         base.Dispose(disposing);
     }
 }
@@ -176,23 +263,38 @@ internal sealed class MeshEditor:Form
 internal sealed class MeshSurface:Control
 {
     private readonly Bitmap? image;
-    private readonly List<MeshData> versions=[];
-    private readonly int capacity;
-    private int version,mode;
-    private int dragging=-1,hover=-1,selected=-1;
+    private Bitmap? backdrop;
+    private RectangleF backdropRect;
+    private int backdropDpi;
+    private PointF[] projected=[];
+    public MeshDraft Draft {get;}
+    private MeshAction mode;
+    private int hover=-1;
+    private readonly List<int> chain=[];
+    private readonly HashSet<int> selected=[];
+    private MeshLasso? lasso;
+    private bool moving,appendSelection,panned;
+    private bool snapping=true;
+    private MeshMirror? mirror;
+    private MeshTools.DensitySelection? densitySelection;
+    public int DensityAmount {get;private set;}
+    public int DensityDelta=>densitySelection==null?0:Mesh.Points.Length-densitySelection.OriginalCount;
+    public bool DensityOnly {get;init;}
+    private Dictionary<int,int>? dragDirections;
+    public int SelectionCount=>selected.Count;
+    public bool SelectionLocked=>selected.Count>0&&selected.IsSubsetOf(Mesh.Locked);
+    private bool Drawing=>mode is MeshAction.Draw or MeshAction.Connect;
+    private bool Selecting=>mode is MeshAction.Move or MeshAction.Lasso;
     private Edge? nearby;
     private double[]? ghost;
     private bool valid=true,pan,raw;
     private Point pressed,at;
-    private float scale=1,baseScale=1,x,y,cx,cy;
+    private float scale=1,baseScale=1,x,y;
     private float minX,minY,maxX,maxY;
     private bool fitted=true;
-    private Dictionary<Edge,int> edges;
-    public MeshData Mesh=>versions[version];
-    public bool Dragging=>dragging>=0||pan;
+    public MeshGraph Mesh=>Draft.Current;
+    public bool Dragging=>moving||lasso!=null||pan;
     public bool HasPicture=>image!=null;
-    public bool CanUndo=>version>0;
-    public bool CanRedo=>version+1<versions.Count;
     public int Percent=>(int)Math.Round(scale*100);
     public event Action? Changed;
     public event Action<string,bool>? Feedback;
@@ -200,10 +302,9 @@ internal sealed class MeshSurface:Control
     {
         PointerWheel.ZoomAtCursor(this,Zoom);
         SetStyle(ControlStyles.UserPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.ResizeRedraw|
-            ControlStyles.AllPaintingInWmPaint|ControlStyles.Selectable,true);
+            ControlStyles.AllPaintingInWmPaint|ControlStyles.Selectable|ControlStyles.SupportsTransparentBackColor,true);
         AccessibleName="编辑图层网格";BackColor=Ui.Stage;TabStop=true;
-        versions.Add(mesh);edges=MeshTools.Edges(mesh);
-        capacity=Math.Clamp(330000/Math.Max(1,mesh.Points.Length+mesh.Triangles.Length),6,70);
+        Draft=new MeshDraft(mesh);
         if(File.Exists(file))
         {
             try{using var input=new Bitmap(file);image=new Bitmap(input);}
@@ -211,10 +312,15 @@ internal sealed class MeshSurface:Control
         }
     }
     public void ShowOriginal(bool on){raw=on&&HasPicture;Invalidate();}
-    public void SetMode(int next)
+    public void SetMode(MeshAction next)
     {
-        mode=next;StopDrag();selected=-1;
-        Cursor=next==0?Cursors.Default:Cursors.Cross;
+        bool wasSelecting=Selecting;
+        mode=next;
+        chain.Clear();
+        if(!wasSelecting||!Selecting){selected.Clear();}
+        StopDrag();
+        if(selected.Count==0)
+            Feedback?.Invoke("滚轮缩放    右键或中键平移    按住空格查看原画",false);
     }
     private void ClearHover()
     {
@@ -222,47 +328,131 @@ internal sealed class MeshSurface:Control
     }
     public void StopDrag()
     {
-        pan=false;dragging=-1;
+        pan=moving=false;lasso=null;dragDirections=null;
         ClearHover();
         Capture=false;
-        Cursor=mode==0?Cursors.Default:Cursors.Cross;
+        Cursor=mode==MeshAction.Move?Cursors.Default:Cursors.Cross;
         Invalidate();
-    }
-    private void Rested()
-    {
-        StopDrag();selected=-1;
-        edges=MeshTools.Edges(Mesh);
-        Changed?.Invoke();
     }
     public void History(int direction)
     {
-        if(Dragging||direction<0&&!CanUndo||direction>0&&!CanRedo)return;
-        version+=direction;
-        Rested();
+        if(Dragging||!Draft.History(direction))return;
+        // Each active stroke step after the start corresponds to one edit.
+        if(direction<0&&chain.Count>1)chain.RemoveAt(chain.Count-1);
+        else chain.Clear();
+        selected.Clear();FinishEdit();
         Feedback?.Invoke(direction<0?"已撤销上一步。":"已重做。",false);
     }
-    private void Edit(Action<MeshData> change,string note,int select=-1)
+    private void ResetDensity()
     {
-        var candidate=Mesh.Clone();
-        try{change(candidate);}
-        catch(InvalidOperationException e){Feedback?.Invoke(e.Message,true);StopDrag();return;}
-        if(CanRedo)versions.RemoveRange(version+1,versions.Count-1-version);
-        versions.Add(candidate);
-        if(versions.Count>capacity)versions.RemoveAt(0);
-        version=versions.Count-1;
-        Rested();selected=select;
+        Draft.CommitPreview();
+        densitySelection=null;DensityAmount=0;
+    }
+    private void FinishEdit(bool keepDensity=false)
+    {
+        if(!keepDensity)ResetDensity();
+        if(mirror!=null)mirror=new MeshMirror(Mesh.Points,mirror.Axis,mirror.Center);
+        StopDrag();Changed?.Invoke();
+    }
+    private bool Edit(Action<MeshGraph> change,string note,bool keepSelection=false)
+    {
+        try{Draft.Edit(change);}
+        catch(InvalidOperationException e){Feedback?.Invoke(e.Message,true);StopDrag();return false;}
+        if(!keepSelection)selected.Clear();
+        FinishEdit();
         Feedback?.Invoke(note,false);
+        return true;
     }
     public void DeleteSelected()
     {
-        if(!Dragging&&selected>=0)Edit(m=>MeshTools.Delete(m,selected),"已删除顶点，邻近三角面已重连。");
+        if(Dragging||selected.Count==0)return;
+        DeleteVertices(selected);
+    }
+    private void DeleteVertices(HashSet<int> ids)
+    {
+        HashSet<int> targets;
+        try { targets=mirror?.Expand(ids)??ids; }
+        catch(InvalidOperationException e){Feedback?.Invoke(e.Message,true);return;}
+        if(targets.Overlaps(Mesh.Locked)){Feedback?.Invoke(MeshTools.LockedMessage,true);return;}
+        if(targets.Count>1&&MessageBox.Show(this,$"将删除 {targets.Count} 个顶点及相连的边。确定删除吗？",
+            "确认批量删除",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+        Edit(m=>MeshTools.DeleteMany(m,targets),"已删除顶点和相连的边。");
+    }
+    public void SetSnap(bool on)
+    {
+        snapping=on;ClearHover();Invalidate();
+        Feedback?.Invoke(on?"自动吸附已开启。按住 Shift 可临时关闭。":"已关闭自动吸附。",false);
+    }
+    public void SetMirror(int axis)
+    {
+        mirror=axis<0?null:new MeshMirror(Mesh.Points,axis,(axis==0?Mesh.Width:Mesh.Height)/2.0);
+        chain.Clear();StopDrag();Changed?.Invoke();
+        Feedback?.Invoke(axis<0?"已关闭镜像。":"已开启本层镜像。选中一个点或两个点可设置对称轴。",false);
+    }
+    public void SetAxis()
+    {
+        if(mirror==null||selected.Count is <1 or >2)return;
+        int axis=mirror.Axis;
+        mirror=new MeshMirror(Mesh.Points,axis,selected.Average(i=>Mesh.Points[i][axis]));
+        ClearHover();Invalidate();
+        Feedback?.Invoke("已根据选点设置对称轴，切换镜像方向可恢复默认位置。",false);
+    }
+    public void ToggleLocks(bool all=false)
+    {
+        if(Dragging)return;
+        if(all&&Mesh.Locked.Count==0)return;
+        if(!all&&selected.Count==0){Feedback?.Invoke("请先选择要锁定或解锁的顶点。",true);return;}
+        bool release=all||SelectionLocked;
+        chain.Clear();
+        Edit(m=>{
+            if(all)m.Locked.Clear();
+            else if(release)m.Locked.ExceptWith(selected);
+            else m.Locked.UnionWith(selected);
+        },all?"已解除全部顶点锁定。":release?"已解锁选中的顶点。":"已锁定选点，本次编辑中不能移动或删除。",true);
+    }
+    public void SetDensity(int amount)
+    {
+        if(Dragging||Draft.Saving||selected.Count<3)return;
+        try
+        {
+            densitySelection??=new MeshTools.DensitySelection(Mesh,selected,mirror);
+            if(densitySelection.Target(amount)==densitySelection.Target(DensityAmount))
+            {
+                DensityAmount=amount;
+                return;
+            }
+            ApplyDensity(densitySelection,amount);
+            int delta=DensityDelta;
+            Feedback?.Invoke(delta==0?"已恢复圈选时的网格。":
+                $"已在选区内{(delta>0?"增加":"减少")} {Math.Abs(delta)} 个点。拖回中间或点击点数可恢复原样。",false);
+        }
+        catch(InvalidOperationException e)
+        {
+            // Fast drags can skip zero. When the other side is unavailable
+            // (e.g. only boundary points), stop at the original mesh.
+            if(amount*DensityAmount<0&&densitySelection!=null)ApplyDensity(densitySelection,0);
+            else Changed?.Invoke();
+            Feedback?.Invoke(e.Message,true);
+        }
+    }
+    private void ApplyDensity(MeshTools.DensitySelection region,int amount)
+    {
+        var (candidate,picked)=region.At(amount);
+        Draft.PreviewDensity(candidate);
+        DensityAmount=amount;
+        selected.Clear();selected.UnionWith(picked);
+        FinishEdit(keepDensity:true);
     }
     public void Fit()
     {
-        if(versions.Count==0||Width<1||Height<1)return;
+        if(Draft==null||Width<1||Height<1)return;
         var p=Mesh.Points;
-        minX=(float)Math.Min(0,p.Min(v=>v[0]));maxX=(float)Math.Max(Mesh.Width,p.Max(v=>v[0]));
-        minY=(float)Math.Min(0,p.Min(v=>v[1]));maxY=(float)Math.Max(Mesh.Height,p.Max(v=>v[1]));
+        minX=minY=0;maxX=Mesh.Width;maxY=Mesh.Height;
+        foreach(var point in p)
+        {
+            minX=Math.Min(minX,(float)point[0]);maxX=Math.Max(maxX,(float)point[0]);
+            minY=Math.Min(minY,(float)point[1]);maxY=Math.Max(maxY,(float)point[1]);
+        }
         float gap=this.D(40);
         scale=baseScale=Math.Max(.001f,Math.Min((Width-gap)/(maxX-minX),(Height-gap)/(maxY-minY)));
         x=(Width-(minX+maxX)*scale)/2;y=(Height-(minY+maxY)*scale)/2;
@@ -290,35 +480,193 @@ internal sealed class MeshSurface:Control
     }
     private PointF ScreenPoint(double[] p)=>new(x+(float)p[0]*scale,y+(float)p[1]*scale);
     private double[] Source(Point p)=>[(p.X-x)/(double)scale,(p.Y-y)/(double)scale];
-    private void PointAt(Point location)
+    private int ClosestPoint(double[] cursor,int pixels=9)
+        =>MeshTools.Nearest(Mesh.Points,cursor,Math.Pow(this.D(pixels)/scale,2));
+    private Edge? ClosestEdge(double[] cursor,int pixels)
     {
+        double radius=Math.Pow(this.D(pixels)/scale,2);
+        Edge? found=null;
+        foreach(var edge in Mesh.Lines)
+        {
+            var a=Mesh.Points[edge.A];var b=Mesh.Points[edge.B];
+            double dx=b[0]-a[0],dy=b[1]-a[1],ux=cursor[0]-a[0],uy=cursor[1]-a[1];
+            double t=Math.Clamp((ux*dx+uy*dy)/Math.Max(1e-16,dx*dx+dy*dy),0,1);
+            double d=(ux-t*dx)*(ux-t*dx)+(uy-t*dy)*(uy-t*dy);
+            if(d<radius){radius=d;found=edge;}
+        }
+        return found;
+    }
+    private bool Closing(int end)=>chain.Count>=3&&end==chain[0];
+    private void PointAt(Point location,bool mouseMove=false)
+    {
+        int oldHover=hover;
+        var oldEdge=nearby;
+        var oldGhost=ghost;
         ClearHover();
-        var p=Mesh.Points;
         var cursor=Source(location);
-        if(mode==0||mode==2)
+        var p=Mesh.Points;
+        bool snap=snapping&&!ModifierKeys.HasFlag(Keys.Shift);
+        bool adding=mode is MeshAction.Draw or MeshAction.Add;
+        if(Selecting||mode==MeshAction.DeletePoint)hover=ClosestPoint(cursor);
+        else if(adding&&snap||mode==MeshAction.Connect)hover=ClosestPoint(cursor,snap?14:5);
+        if(mode is MeshAction.Flip or MeshAction.DeleteEdge)nearby=ClosestEdge(cursor,7);
+        else if(hover<0&&adding)
         {
-            double radius=Math.Pow(this.D(9)/scale,2);
-            for(int i=0;i<p.Length;i++)
-            {
-                double dist=MeshTools.Dist2(cursor,p[i]);
-                if(dist<radius){radius=dist;hover=i;}
-            }
-            Cursor=hover>=0?Cursors.Hand:mode==0?Cursors.Default:Cursors.Cross;
+            if(snap)nearby=ClosestEdge(cursor,6);
+            ghost=nearby is Edge e?MeshTools.Project(cursor,p[e.A],p[e.B]):cursor;
+            if(snap&&mirror!=null)ghost=mirror.SnapToAxis(Mesh,ghost,nearby,this.D(6)/scale);
+            if(chain.Count>0)valid=MeshTools.ExtensionError(Mesh,chain[^1],ghost,nearby)==null;
         }
+        else if(Drawing&&chain.Count>0)
+        {
+            ghost=hover<0?cursor:p[hover];
+            if(hover>=0&&hover!=chain[^1])
+                valid=Closing(hover)&&Mesh.Lines.Contains(new(chain[^1],hover))||
+                      MeshTools.ConnectionError(Mesh,chain[^1],hover)==null;
+        }
+        if(valid&&mirror!=null&&chain.Count>0&&ghost!=null&&hover!=chain[^1])
+            valid=MeshTools.MirrorStrokeAllowed(Mesh,mirror,chain[^1],hover,ghost,nearby);
+        Cursor=hover>=0?Cursors.Hand:mode==MeshAction.Move?Cursors.Default:Cursors.Cross;
+        if(!mouseMove||chain.Count>0){Invalidate();return;}
+        if(hover==oldHover&&nearby==oldEdge&&ghost==null&&oldGhost==null)return;
+
+        // A hover changes only the old and new highlights. Include the
+        // snapping ring, the whole highlighted edge and both mirror dots.
+        int pad=this.D(13);
+        void Dirty(double[] a,double[]? b=null)
+        {
+            var u=ScreenPoint(a);var v=b==null?u:ScreenPoint(b);
+            var bounds=Rectangle.FromLTRB((int)Math.Min(u.X,v.X)-pad,(int)Math.Min(u.Y,v.Y)-pad,
+                                         (int)Math.Max(u.X,v.X)+pad+1,(int)Math.Max(u.Y,v.Y)+pad+1);
+            Invalidate(bounds);
+        }
+        void Highlight(int vertex,Edge? edge,double[]? marker)
+        {
+            if(vertex>=0)Dirty(p[vertex]);
+            if(edge is Edge e)Dirty(p[e.A],p[e.B]);
+            if(vertex<0&&marker!=null)
+            {
+                Dirty(marker);
+                if(mirror!=null)Dirty(mirror.Reflect(marker));
+            }
+        }
+        Highlight(oldHover,oldEdge,oldGhost);
+        Highlight(hover,nearby,ghost);
+    }
+    private void EndChain(bool closed=false)
+    {
+        chain.Clear();ClearHover();Invalidate();
+        Feedback?.Invoke(closed?"已闭合轮廓。":"已结束连续绘制。",false);
+    }
+    public bool CancelSelection()
+    {
+        if(chain.Count>0){EndChain();return true;}
+        if(selected.Count==0)return false;
+        selected.Clear();ResetDensity();ClearHover();Invalidate();Changed?.Invoke();
+        Feedback?.Invoke("已取消选择。",false);
+        return true;
+    }
+    private void DrawStep()
+    {
+        int previous=chain.Count>0?chain[^1]:-1;
+        int end=hover;
+        if(end<0)
+        {
+            if(mode==MeshAction.Connect)
+            {
+                if(chain.Count>0)EndChain();
+                else Feedback?.Invoke("请点击已有顶点，或切换到连续加点。",false);
+                return;
+            }
+            end=Mesh.Points.Length;
+            if(!Edit(m=>MeshTools.DrawPoint(m,mirror,previous,ghost!,nearby),"已添加顶点。"))return;
+        }
+        else if(previous>=0)
+        {
+            if(end==previous){EndChain();return;}
+            if(Closing(end)&&Mesh.Lines.Contains(new(previous,end))){EndChain(true);return;}
+            if(!Edit(m=>MeshTools.DrawLine(m,mirror,previous,end),"已连接两个顶点。"))return;
+        }
+        if(Closing(end)){EndChain(true);return;}
+        chain.Add(end);
+        ClearHover();Invalidate();
+        Feedback?.Invoke(chain.Count==1?"已选起点，继续点击绘制。":$"已连接 {chain.Count-1} 段。点击起点闭合，右键结束。",false);
+    }
+
+    private void ReportSelection()
+    {
+        ResetDensity();
+        Invalidate();Changed?.Invoke();
+        if(DensityOnly)
+        {
+            Feedback?.Invoke(selected.Count<3?"请圈选至少一个完整三角面。":$"已选 {selected.Count} 个顶点。拖动滑块调整圈内密度。",false);
+            return;
+        }
+        int locked=selected.Count(Mesh.Locked.Contains);
+        Feedback?.Invoke(locked>0?$"已选 {selected.Count} 个顶点，其中 {locked} 个已锁定。":
+            selected.Count>0?$"已选 {selected.Count} 个顶点。按 {EditorLabel(MeshAction.Lock)} 锁定，按 {EditorLabel(MeshAction.DeleteSelected)} 删除。":"已取消选择。",false);
+    }
+    private void StartSelection(MouseEventArgs e)
+    {
+        bool ctrl=ModifierKeys.HasFlag(Keys.Control);
+        appendSelection=ctrl||ModifierKeys.HasFlag(Keys.Shift);
+        if(hover>=0&&ctrl)
+        {
+            if(!selected.Add(hover))selected.Remove(hover);
+            ReportSelection();return;
+        }
+        if(!DensityOnly&&hover>=0&&(mode==MeshAction.Move||selected.Contains(hover)))
+        {
+            if(!selected.Contains(hover))
+            {
+                if(!appendSelection)selected.Clear();
+                selected.Add(hover);
+                ReportSelection();
+            }
+            try
+            {
+                if(Mesh.Locked.Overlaps(selected))throw new InvalidOperationException(MeshTools.LockedMessage);
+                dragDirections=mirror?.Directions(Mesh,selected,hover);
+            }
+            catch(InvalidOperationException error){Feedback?.Invoke(error.Message,true);return;}
+            moving=true;Cursor=Cursors.SizeAll;
+        }
+        else if(e.Clicks>1&&hover<0){Fit();return;}
+        else {lasso=new(Mesh.Points.Length);lasso.Add(pressed);Cursor=Cursors.Cross;}
+        Capture=true;
+    }
+    private void FinishSelection(MeshLasso path)
+    {
+        path.Add(at);
+        if(!appendSelection)selected.Clear();
+        if(hover>=0&&path.Count<3&&Math.Abs(at.X-pressed.X)<this.D(3)&&Math.Abs(at.Y-pressed.Y)<this.D(3))
+            selected.Add(hover);
         else
+            for(int i=0;i<Mesh.Points.Length;i++)
+                if(path.Contains(i,ScreenPoint(Mesh.Points[i])))selected.Add(i);
+        StopDrag();ReportSelection();
+    }
+    // Treat small cursor jitter as selection, even when zoomed far out.
+    private bool PassedDragThreshold(Point p)=>
+        Math.Abs(p.X-pressed.X)>=this.D(4)||Math.Abs(p.Y-pressed.Y)>=this.D(4);
+    private void FinishMove()
+    {
+        if(!PassedDragThreshold(at)){StopDrag();return;}
+        double dx=(at.X-pressed.X)/(double)scale,dy=(at.Y-pressed.Y)/(double)scale;
+        if(dragDirections!=null&&(mirror!.Axis==0?dy:dx)==0&&dragDirections.Values.All(sign=>sign==0))
         {
-            double radius=Math.Pow(this.D(mode==1?4:8)/scale,2);
-            foreach(var edge in edges.Keys)
-            {
-                var a=p[edge.A];var b=p[edge.B];
-                double dx=b[0]-a[0],dy=b[1]-a[1],ux=cursor[0]-a[0],uy=cursor[1]-a[1];
-                double t=Math.Clamp((ux*dx+uy*dy)/Math.Max(1e-16,dx*dx+dy*dy),0,1);
-                double d=(ux-t*dx)*(ux-t*dx)+(uy-t*dy)*(uy-t*dy);
-                if(d<radius){radius=d;nearby=edge;}
-            }
-            if(mode==1)ghost=nearby is Edge side ? MeshTools.Project(cursor,p[side.A],p[side.B]):cursor;
+            StopDrag();return;
         }
-        Invalidate();
+        int count=dragDirections?.Count??selected.Count;
+        Edit(m=>{
+            if(dragDirections!=null)MeshTools.MoveMirrored(m,mirror!,dragDirections,dx,dy);
+            else if(selected.Count==1)
+            {
+                int v=selected.First();
+                MeshTools.Move(m,v,[m.Points[v][0]+dx,m.Points[v][1]+dy]);
+            }
+            else MeshTools.Translate(m,selected,dx,dy);
+        },$"已移动 {count} 个顶点。",keepSelection:true);
     }
     protected override void OnMouseDown(MouseEventArgs e)
     {
@@ -327,63 +675,71 @@ internal sealed class MeshSurface:Control
         at=pressed=e.Location;
         if(e.Button is MouseButtons.Right or MouseButtons.Middle)
         {
-            ClearHover();pan=true;Capture=true;Cursor=Cursors.SizeAll;return;
+            ClearHover();pan=true;panned=false;Capture=true;Cursor=Cursors.SizeAll;return;
         }
-        if(e.Button!=MouseButtons.Left||raw)return;
+        if(e.Button!=MouseButtons.Left||raw||(!Selecting&&e.Clicks>1))return;
         PointAt(e.Location);
-        if(mode==0)
+        if(Selecting)StartSelection(e);
+        else if(Drawing)DrawStep();
+        else if(mode==MeshAction.Add)
         {
-            selected=dragging=hover;
-            if(dragging>=0)
+            int vertex=hover;
+            if(vertex<0)
             {
-                var target=ScreenPoint(Mesh.Points[dragging]);
-                cx=target.X-e.X;cy=target.Y-e.Y;
-                Capture=true;Cursor=Cursors.SizeAll;
+                vertex=Mesh.Points.Length;
+                if(!Edit(m=>MeshTools.DrawPoint(m,mirror,-1,ghost!,nearby),"已添加顶点。"))return;
             }
-            else if(e.Clicks>1)Fit();
+            else Feedback?.Invoke("已吸附到现有顶点。按住 Shift 可在附近另加点。",false);
+            selected.Clear();selected.Add(vertex);Changed?.Invoke();Invalidate();
         }
-        else if(mode==1)
-        {
-            var point=Source(e.Location);
-            Edit(m=>MeshTools.Insert(m,point,nearby),"已添加顶点。",Mesh.Points.Length);
-        }
-        else if(mode==2)
+        else if(mode==MeshAction.DeletePoint)
         {
             if(hover<0)Feedback?.Invoke("请单击要删除的顶点。",false);
-            else Edit(m=>MeshTools.Delete(m,hover),"已删除顶点，邻近三角面已重连。");
+            else DeleteVertices([hover]);
         }
         else if(nearby is Edge edge)
-            Edit(m=>MeshTools.Flip(m,edge),"已切换两个三角形之间的对角线。");
-        else Feedback?.Invoke("请单击两个三角形之间的连线。",false);
+        {
+            bool erase=mode==MeshAction.DeleteEdge;
+            Edit(m=>MeshTools.EditEdge(m,mirror,edge,erase),erase?"已删除连线，两个端点保留。":"已切换两个三角形之间的对角线。");
+        }
+        else Feedback?.Invoke("请单击要操作的边。",false);
     }
-    private double[] DragTo(Point location)=>[(location.X+cx-x)/(double)scale,(location.Y+cy-y)/(double)scale];
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
         if(pan)
         {
+            if(!panned&&Math.Abs(e.X-pressed.X)<this.D(3)&&Math.Abs(e.Y-pressed.Y)<this.D(3))return;
+            panned=true;
             x+=e.X-at.X;y+=e.Y-at.Y;at=e.Location;LimitPan();
             fitted=false;Invalidate();
         }
-        else if(dragging>=0)
+        else if(moving||lasso!=null)
         {
-            ghost=DragTo(e.Location);
-            valid=MeshTools.MoveAllowed(Mesh,dragging,ghost);Invalidate();
+            at=moving&&!PassedDragThreshold(e.Location)?pressed:e.Location;
+            lasso?.Add(at,this.D(2));
+            if(moving&&dragDirections==null&&selected.Count==1)
+            {
+                int v=selected.First();
+                var p=Mesh.Points[v];
+                valid=MeshTools.MoveAllowed(Mesh,v,[p[0]+(at.X-pressed.X)/(double)scale,p[1]+(at.Y-pressed.Y)/(double)scale]);
+            }
+            Invalidate();
         }
-        else if(!raw)PointAt(e.Location);
+        else if(!raw)PointAt(e.Location,mouseMove:true);
     }
     protected override void OnMouseUp(MouseEventArgs e)
     {
-        if(pan&&e.Button is MouseButtons.Middle or MouseButtons.Right)StopDrag();
-        if(dragging>=0&&e.Button==MouseButtons.Left)
+        if(pan&&e.Button is MouseButtons.Middle or MouseButtons.Right)
         {
-            int moving=dragging;
-            if(e.Location==pressed)StopDrag();
-            else
-            {
-                var next=DragTo(e.Location);
-                Edit(m=>MeshTools.Move(m,moving,next),"已移动顶点。",moving);
-            }
+            StopDrag();
+            if(e.Button==MouseButtons.Right&&!panned&&chain.Count>0)EndChain();
+        }
+        else if(e.Button==MouseButtons.Left)
+        {
+            at=e.Location;
+            if(lasso!=null)FinishSelection(lasso);
+            else if(moving)FinishMove();
         }
         base.OnMouseUp(e);
     }
@@ -402,50 +758,151 @@ internal sealed class MeshSurface:Control
         Zoom((float)Math.Pow(1.18,e.Delta/120f),e.Location);
         base.OnMouseWheel(e);
     }
+    private void PaintArtwork(Graphics g,RectangleF rect)
+    {
+        g.PixelOffsetMode=PixelOffsetMode.HighQuality;
+        g.InterpolationMode=InterpolationMode.HighQualityBicubic;
+        g.DrawImage(image!,rect);
+    }
+    private void DrawBackdrop(Graphics g)
+    {
+        var rect=new RectangleF(x,y,Mesh.Width*scale,Mesh.Height*scale);
+        if(backdrop!=null&&backdrop.Size!=ClientSize)
+        {
+            backdrop.Dispose();backdrop=null;
+        }
+        // Limit the cache to one viewport (32 MiB), independent of zoom.
+        // Panning changes the transform every frame and cannot reuse it.
+        if(pan||(long)Width*Height>8*1024*1024||Width==0||Height==0)
+        {
+            PaintArtwork(g,rect);
+            return;
+        }
+        if(backdrop==null||backdropRect!=rect||backdropDpi!=DeviceDpi)
+        {
+            backdrop??=new Bitmap(Width,Height,System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+            using var buffer=Graphics.FromImage(backdrop);
+            buffer.Clear(Color.Transparent);
+            PaintArtwork(buffer,rect);
+            backdropRect=rect;backdropDpi=DeviceDpi;
+        }
+        g.DrawImageUnscaled(backdrop,0,0);
+        g.PixelOffsetMode=PixelOffsetMode.HighQuality;
+    }
     protected override void OnPaint(PaintEventArgs e)
     {
         var g=e.Graphics;
-        g.Clear(Ui.Stage);
-        var rect=new RectangleF(x,y,Mesh.Width*scale,Mesh.Height*scale);
         if(image!=null)
         {
-            int tile=this.D(11);
-            using var patch=new Bitmap(2*tile,2*tile);
-            using(var pixels=Graphics.FromImage(patch))
-            using(var brush=new SolidBrush(Ui.CheckerDark))
-            {
-                pixels.Clear(Ui.CheckerLight);pixels.FillRectangle(brush,0,0,tile,tile);pixels.FillRectangle(brush,tile,tile,tile,tile);
-            }
-            using var paper=new TextureBrush(patch);
-            g.FillRectangle(paper,rect);
-            g.PixelOffsetMode=PixelOffsetMode.HighQuality;
-            g.InterpolationMode=InterpolationMode.HighQualityBicubic;
-            g.DrawImage(image,rect);
+            DrawBackdrop(g);
             if(raw)return;
         }
         g.SmoothingMode=SmoothingMode.AntiAlias;
-        var pts=Array.ConvertAll(Mesh.Points,ScreenPoint);
-        if(dragging>=0&&ghost!=null)pts[dragging]=ScreenPoint(ghost);
+        if(projected.Length!=Mesh.Points.Length)projected=new PointF[Mesh.Points.Length];
+        var pts=projected;
+        for(int i=0;i<pts.Length;i++)pts[i]=ScreenPoint(Mesh.Points[i]);
+        if(mirror!=null)
+        {
+            using var guide=new Pen(Ui.Hex("19749A"),this.D(1)){DashStyle=DashStyle.Dash};
+            if(mirror.Axis==0)
+            {
+                float cx=x+(float)mirror.Center*scale;
+                g.DrawLine(guide,cx,0,cx,Height);
+            }
+            else
+            {
+                float cy=y+(float)mirror.Center*scale;
+                g.DrawLine(guide,0,cy,Width,cy);
+            }
+        }
+        if(moving)
+        {
+            int dx=at.X-pressed.X,dy=at.Y-pressed.Y;
+            if(dragDirections!=null)
+                foreach(var (i,sign) in dragDirections)
+                    pts[i]+=mirror!.Axis==0?new Size(dx*sign,dy):new Size(dx,dy*sign);
+            else foreach(int i in selected)pts[i]+=new Size(dx,dy);
+        }
+        bool Moving(int v)=>moving&&(dragDirections?.ContainsKey(v)??selected.Contains(v));
         using var normal=new Pen(Color.FromArgb(165,25,25,25),Math.Max(1,this.D(.85f)));
-        using var outer=new Pen(Color.FromArgb(216,24,24,24),this.D(1.2f));
         using var focus=new Pen(valid?Ui.Orange:Ui.Hex("E31515"),this.D(2));
         using var rim=new Pen(Ui.Ink,Math.Max(1,this.D(.9f)));
         using var hot=new SolidBrush(focus.Color);
-        foreach(var (edge,degree) in edges)
+        using var open=new Pen(Ui.Hex("D72626"),this.D(2));
+        using var painter=new MeshPainter(g);
+        var visible=Rectangle.Inflate(e.ClipRectangle,this.D(3),this.D(3));
+        foreach(var edge in Mesh.Lines)
         {
-            var pen=edge.Has(dragging)||edge==nearby?focus:degree==1?outer:normal;
-            g.DrawLine(pen,pts[edge.A],pts[edge.B]);
+            var a=pts[edge.A];var b=pts[edge.B];
+            if(Math.Max(a.X,b.X)<visible.Left||Math.Min(a.X,b.X)>visible.Right||
+               Math.Max(a.Y,b.Y)<visible.Top||Math.Min(a.Y,b.Y)>visible.Bottom)continue;
+            bool active=edge==nearby||Moving(edge.A)||Moving(edge.B);
+            var pen=active?focus:Draft.Closure.Bridges.Contains(edge)?open:normal;
+            painter.Line(pen,a,b);
+        }
+        painter.Flush();
+        if(chain.Count>0)
+        {
+            if(ghost!=null)
+            {
+                focus.DashStyle=DashStyle.Dash;
+                g.DrawLine(focus,pts[chain[^1]],ScreenPoint(ghost));
+                if(mirror!=null)
+                    g.DrawLine(focus,ScreenPoint(mirror.Reflect(Mesh.Points[chain[^1]])),ScreenPoint(mirror.Reflect(ghost)));
+                focus.DashStyle=DashStyle.Solid;
+            }
+            float r=this.D(7);
+            var start=pts[chain[0]];
+            using var marker=new Pen(Ui.Teal,this.D(2));
+            g.DrawEllipse(marker,start.X-r,start.Y-r,2*r,2*r);
+        }
+        if(lasso is {Count:>=2})
+        {
+            var path=lasso.Outline();
+            using var fill=new SolidBrush(Color.FromArgb(36,Ui.Orange));
+            if(path.Length>=3)g.FillPolygon(fill,path,FillMode.Alternate);
+            g.DrawLines(focus,path);
+            focus.DashStyle=DashStyle.Dash;
+            g.DrawLine(focus,path[^1],path[0]);
         }
         int size=this.D(2.35f);
-        void Dot(PointF p,bool active)
+        void Dot(PointF p,bool active,bool incomplete=false)
         {
-            float r=active?this.D(4):size;
+            float r=active||incomplete?this.D(4):size;
             if(p.X< -r||p.Y< -r||p.X>Width+r||p.Y>Height+r)return;
-            var dot=new RectangleF(p.X-r,p.Y-r,2*r,2*r);
-            g.FillEllipse(active?hot:Brushes.White,dot);g.DrawEllipse(rim,dot);
+            painter.Dot(incomplete?open:rim,active?hot:Brushes.White,p,r);
         }
-        for(int k=0;k<pts.Length;k++)Dot(pts[k],k==selected||k==hover);
-        if(mode==1&&ghost!=null)Dot(ScreenPoint(ghost),true);
+        using var pin=new Pen(Ui.Hex("155C8E"),this.D(2));
+        var dotBounds=Rectangle.Inflate(e.ClipRectangle,this.D(9),this.D(9));
+        for(int k=0;k<pts.Length;k++)
+        {
+            var point=pts[k];
+            if(point.X<dotBounds.Left||point.X>dotBounds.Right||point.Y<dotBounds.Top||point.Y>dotBounds.Bottom)continue;
+            bool picked=lasso!=null?lasso.Contains(k,pts[k])||appendSelection&&selected.Contains(k):selected.Contains(k)||k==hover;
+            Dot(pts[k],picked||Moving(k)||chain.Count>0&&k==chain[^1],Draft.Closure.Open[k]);
+            if(Mesh.Locked.Contains(k))
+            {
+                painter.Flush();
+                float r=this.D(6);
+                g.DrawRectangle(pin,pts[k].X-r,pts[k].Y-r,2*r,2*r);
+            }
+        }
+        if(hover<0&&mode is (MeshAction.Add or MeshAction.Draw)&&ghost!=null)
+        {
+            Dot(ScreenPoint(ghost),true);
+            if(mirror!=null)Dot(ScreenPoint(mirror.Reflect(ghost)),true);
+        }
+        painter.Flush();
+        if(hover>=0&&(Drawing||mode==MeshAction.Add)&&snapping&&!ModifierKeys.HasFlag(Keys.Shift))
+        {
+            float r=this.D(10);
+            var target=pts[hover];
+            g.DrawEllipse(valid?pin:open,target.X-r,target.Y-r,2*r,2*r);
+        }
     }
-    protected override void Dispose(bool disposing){if(disposing)image?.Dispose();base.Dispose(disposing);}
+    protected override void Dispose(bool disposing)
+    {
+        if(disposing){backdrop?.Dispose();image?.Dispose();}
+        base.Dispose(disposing);
+    }
 }

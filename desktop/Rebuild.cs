@@ -18,7 +18,7 @@ internal sealed partial class Studio
     private (decimal Alpha,decimal Adapt,decimal Contrast) lastFilters;
     // A preview or an explicit rebuild should follow geometry edits. Save
     // Prepared / Fill Remaining still use the confirmed mesh verbatim.
-    private readonly Dictionary<string,string> preparedFilters=new();
+    private readonly Dictionary<string,(string Settings,LayerResult Record)> preparedInfo=new();
     private string GeometryKey(string id)
     {
         var local=single.GetValueOrDefault(id);
@@ -35,8 +35,8 @@ internal sealed partial class Studio
         }
         return stamp.ToString();
     }
-    private bool RecomputePrepared(string id)=>preparedFilters.TryGetValue(id,out var old)
-        && !BelowThreshold(byId[id]) && old!=GeometryKey(id);
+    private bool RecomputePrepared(string id)=>preparedInfo.TryGetValue(id,out var old)
+        && !BelowThreshold(byId[id]) && old.Settings!=GeometryKey(id);
     private bool Faint(Layer row)=>alphaThreshold.Value>0 && row.PeakAlpha>=0 && row.PeakAlpha<=alphaThreshold.Value;
     private bool BelowThreshold(Layer row)=>Faint(row) || (smallSize.Value>0 && row.PaintSize>=0 && row.PaintSize<=smallSize.Value);
     private bool Small(Layer row)=>row.Safe && !manual.ContainsKey(row.Id) && !prepared.ContainsKey(row.Id)
@@ -171,9 +171,11 @@ internal sealed partial class Studio
         {
             if(r.Status=="skipped"){skipped.Add(r.Id);continue;}
             prepared[r.Id]=result.CompletedMeshes[r.Id];
-            preparedFilters[r.Id]=GeometryKey(r.Id);
+            preparedInfo[r.Id]=(GeometryKey(r.Id),r);
             unsaved.Add(r.Id);tried.Remove(r.Id);written.Remove(r.Id);
         }
+        await SaveRecovery();
+        if(closeRequested)return;
         RefreshList();Highlight();
         if(!smoke&&skipped.Count>0)
             ShowInfo($"跳过 {skipped.Count} 层，保留这些层之前的网格",

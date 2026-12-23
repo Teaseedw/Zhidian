@@ -70,7 +70,7 @@ internal sealed class LayerTree : Control
                  ControlStyles.Selectable | ControlStyles.StandardDoubleClick, true);
         BackColor = Color.White;
         AccessibleRole = AccessibleRole.Outline;
-        AccessibleName = "工程图层。单击单选，文件夹包含折叠子层。Ctrl 增减勾选，Shift 连选，Ctrl+Shift 追加范围。左右键折叠或展开文件夹，空格切换勾选，回车预览。";
+        AccessibleName = "工程图层。单击单选，文件夹包含折叠子层。Ctrl 增减勾选，Shift 连选，Ctrl+Shift 追加范围。上下键切换预览图层，左右键折叠或展开文件夹，空格切换勾选，回车预览。";
         TabStop = true;
         scroll.ValueChanged += (_,_) => { HoverNode(null); Invalidate(); };
         Controls.Add(scroll);
@@ -134,6 +134,26 @@ internal sealed class LayerTree : Control
         anchor = focus = selected;
         LayoutRows();
         CenterIfOutside(focus);
+    }
+
+    // Walk the filtered tree in display order, including folded branches.
+    // SelectedItem reveals the target without changing any checkboxes.
+    public Layer? StepPreview(int step)
+    {
+        var node=selected;
+        while(node?.Parent is Node parent)
+        {
+            int next=parent.Children.IndexOf(node)+step;
+            if(next>=0&&next<parent.Children.Count)
+            {
+                node=parent.Children[next];
+                while(node.Layer==null)node=step>0?node.Children[0]:node.Children[^1];
+                SelectedItem=node.Layer;
+                return node.Layer;
+            }
+            node=parent;
+        }
+        return null;
     }
 
     private bool ExpandParents(Node node)

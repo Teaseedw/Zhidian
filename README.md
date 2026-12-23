@@ -2,21 +2,23 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-**[Download Zhidian v0.3.2 for Windows x64 (ZIP)](https://github.com/Teaseedw/Zhidian/releases/download/v0.3.2/Zhidian-v0.3.2-Windows-x64.zip)** · [Release notes](https://github.com/Teaseedw/Zhidian/releases/tag/v0.3.2)
+**[Download Zhidian v0.3.3 for Windows x64 (ZIP)](https://github.com/Teaseedw/Zhidian/releases/download/v0.3.3/Zhidian-v0.3.3-Windows-x64.zip)** · [Release notes](https://github.com/Teaseedw/Zhidian/releases/tag/v0.3.3)
 
 <img align="right" src="docs/leg-warmer.png" width="330" alt="Leg warmer mesh with staggered outline rows and edges along the purple seam">
 
 Zhidian generates triangular meshes for artwork in existing Live2D Cubism `.cmo3` projects. It follows outlines, highlights, shadows and color boundaries. You can review one layer at a time, move individual vertices and save several batches together.
 
-**v0.3.2 beta** · Windows x64 · Chinese interface · Local processing
+**v0.3.3 beta** · Windows x64 · Chinese interface · Local processing
 
 In the leg warmer preview, the outside rows follow the hem. Inside the mesh, a chain of edges follows the purple seam through each bend.
 
-## What’s new in v0.3.2
+## What’s new in v0.3.3
 
-Zhidian remembers your global settings, layer type and category overrides when you exit normally. Use **重置** to restore your saved defaults.
+Press **↑ / ↓** in the layer list or preview to switch layers. Your checkmarks stay in place and each layer remembers its view.
 
-Two-row meshes now stagger more evenly around bends. Face outlines and matching face layers share a smoother contour, and fine tips get extra support. [See the changes since v0.2.4](https://github.com/Teaseedw/Zhidian/releases/tag/v0.3.2).
+Use **Ctrl+M** to edit in the main window. Press **B** to draw a freehand selection, hold **Shift** to add to it and press **Delete** to remove selected vertices. To change the spacing in one area, open **图层 → 局部密度…** (Local density), circle complete faces and move the slider.
+
+Reopen the original project after a crash to recover confirmed meshes. Unconfirmed edits are excluded.
 
 ## Try it on a project
 
@@ -55,6 +57,7 @@ Use PowerShell on Windows x64 with Python 3.11 x64, pip and the .NET 8 SDK. Run 
 py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install --only-binary=:all: -r requirements.txt
 .\.venv\Scripts\python.exe -B -m unittest discover -s tests
+dotnet run --project tests/MeshDraftTests
 .\build.ps1 -Python (Resolve-Path .\.venv\Scripts\python.exe).Path -UseCurrentEnvironment
 ```
 
@@ -63,6 +66,8 @@ The first build needs network access for dependencies and two checksum-verified 
 The WinForms app lives in [desktop](desktop), the Python engine in [src](src), and the presets and parameter definitions in [profiles](profiles). The [user guide](docs/使用说明.txt), [profile guide](docs/个人配置说明.md) and [change log](更新日志.txt) are in Chinese.
 
 ## Credits and licensing
+
+Thanks to [jiangxiaoyu1224](https://github.com/jiangxiaoyu1224) for contributing layer navigation, mesh editing, local density, recovery and performance improvements in [PR #1](https://github.com/Teaseedw/Zhidian/pull/1).
 
 Created by **茶籽qnq** (Teaseedw). Thanks to @水沝_淼 for [AutoPointStandalone](https://github.com/liushui7272/AutoPointStandalone), which inspired the staggered outline rows and separate controls for outline and interior density. Zhidian is an independent project unaffiliated with Live2D Inc.
 

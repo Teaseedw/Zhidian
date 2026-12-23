@@ -51,7 +51,7 @@ internal sealed partial class Studio
         tips.SetToolTip(restore,"本层取消独立设置，重新跟随统一参数。");
         tips.SetToolTip(learn,"选择自己的多个已布点 CMO3 工程，在本机生成可分享的参数文件。");
         tips.SetToolTip(originalButton,"从三图对照返回当前层独立原图。");
-        originalButton.Click+=(_,_)=>{ShowOriginal(); UpdateDesktop();};
+        originalButton.Click+=(_,_)=>{if(layers.Current is {} row)ForgetPreview(row);ShowOriginal(); UpdateDesktop();};
         individual.Click+=(_,_)=>EditSingle();
         restore.Click+=(_,_)=>{if(layers.Current is Layer row&&manual.ContainsKey(row.Id))ClearManual();else RestoreSingle();};
         learn.Click+=(_,_)=>LearnProfile();
@@ -65,7 +65,7 @@ internal sealed partial class Studio
         void Add(ToolStripMenuItem parent,string label,Action go,Func<bool>? ready=null,string shortcut="",Keys keys=Keys.None)
         {
             var item=new ToolStripMenuItem(label){ShortcutKeyDisplayString=shortcut};
-            item.Click+=(_,_)=>{if(ready?.Invoke()!=false)go();};
+            item.Click+=(_,_)=>{if(meshEditor==null&&ready?.Invoke()!=false)go();};
             parent.DropDownItems.Add(item);
             Hotkeys.Register(item,keys);
             if(ready!=null)refreshMenu.Add(()=>item.Enabled=ready());
@@ -90,6 +90,7 @@ internal sealed partial class Studio
         Sep(edit);
         Link(edit,"预览当前层",preview,"",Keys.F5);
         Link(edit,"手动编辑网格…",editMesh,"",Keys.Control|Keys.M);
+        Link(edit,"局部密度…",localDensity);
         Add(edit,"从源网格编辑…",async()=>await EditMesh(true),()=>editMesh.Enabled);
         Add(edit,"从当前参数重新生成并编辑…",async()=>await EditMesh(false),()=>editMesh.Enabled);
         Add(edit,"取消本层手动编辑",ClearManual,()=>job==null&&layers.Current is Layer row&&manual.ContainsKey(row.Id));
@@ -144,9 +145,10 @@ internal sealed partial class Studio
         originalButton.SetBounds(z-D(67),D(5),D(63),D(27));
         int y=center.Height-D(42),w=center.Width;
         editMesh.SetBounds(w-D(103),y+D(5),D(95),D(32));
-        individual.SetBounds(w-D(201),y+D(5),D(94),D(32));
-        restore.SetBounds((individual.Visible?individual.Left:editMesh.Left)-D(86),y+D(6),D(84),D(30));
-        layerState.SetBounds(D(10),y,(restore.Visible?restore.Left:individual.Left)-D(14),D(42));
+        localDensity.SetBounds(w-D(198),y+D(5),D(91),D(32));
+        individual.SetBounds(w-D(296),y+D(5),D(94),D(32));
+        restore.SetBounds((individual.Visible?individual.Left:localDensity.Left)-D(86),y+D(6),D(84),D(30));
+        layerState.SetBounds(D(10),y,Math.Max(1,(restore.Visible?restore.Left:individual.Left)-D(14)),D(42));
     }
     private string StatusLabel(Layer item)=>skipped.Contains(item.Id)?"已跳过":
         written.ContainsKey(item.Id)?"已保存":tried.Contains(item.Id)?"已预览":"";
@@ -196,19 +198,18 @@ internal sealed partial class Studio
     private void ShowOriginal()
     {
         var item=layers.Current;
-        Bitmap? raw=null;
-        if(item!=null&&File.Exists(item.Original))
-        {
-            try {using var image=new Bitmap(item.Original);raw=new Bitmap(image);}
-            catch(Exception e) when(e is IOException or ArgumentException or System.Runtime.InteropServices.ExternalException){}
-        }
+        CancelNavigation();
+        if(item?.LastPreview is {} last&&!PreviewValid(item,last))ForgetPreview(item);
+        var cached=item?.LastPreview?.Reply;
+        Bitmap? raw=ReadArtwork(cached?.Artwork??item?.Original);
+        Bitmap? mask=ReadArtwork(cached?.Filtered);
+        if(cached?.Filtered!=null&&mask==null)ForgetPreview(item!);
         if(item!=null&&raw==null)
         {
             canvas.Headline="未找到可显示的原图";
             canvas.Caption=item.Safe?"可双击尝试生成网格预览。":item.Reason;
         }
-        canvas.Original=item!=null;
-        canvas.ShowImage(raw);
+        canvas.LoadLayer(item,raw,mask);
     }
     private void RecordResults(Reply result)
     {
@@ -220,8 +221,9 @@ internal sealed partial class Studio
                 written[row.Id]=row.Points??0;
                 if(result.CompletedMeshes?.TryGetValue(row.Id,out var snapshot)==true)
                 {
+                    ForgetPreview(byId[row.Id]);
                     completed[row.Id]=snapshot;
-                    prepared.Remove(row.Id);preparedFilters.Remove(row.Id);unsaved.Remove(row.Id);
+                    prepared.Remove(row.Id);preparedInfo.Remove(row.Id);unsaved.Remove(row.Id);
                 }
             }
             else if(row.Status=="skipped")skipped.Add(row.Id);
@@ -253,6 +255,7 @@ internal sealed partial class Studio
     }
     private void GlobalSettingsChanged(bool globalFilterChanged)
     {
+        CancelNavigation();
         tried.RemoveWhere(id=>(globalFilterChanged||!single.ContainsKey(id))&&!manual.ContainsKey(id));
         if(filter.SelectedIndex==9)RefreshList();
         if(layers.Current is Layer item&&(globalFilterChanged||!single.ContainsKey(item.Id))&&!manual.ContainsKey(item.Id)&&!canvas.Original)ShowOriginal();

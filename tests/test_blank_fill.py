@@ -45,6 +45,13 @@ class BlankFill(unittest.TestCase):
         self.assertGreater(counts[2], 0)
         self.assertEqual(free_count(self.build(fillBlank=0)), 0)
 
+    def test_flat_fill_still_responds_to_interior_density(self):
+        sparse = self.build(detail=.5)
+        dense = self.build(detail=2)
+        self.assertGreater(free_count(dense), free_count(sparse))
+        self.assertEqual(set(map(tuple, sparse[0][np.unique(sparse[2])])),
+                         set(map(tuple, dense[0][np.unique(dense[2])])))
+
     def test_disable_skin_ring_and_diffuse_supports(self):
         self.assertGreater(free_count(self.build('skin', fillSpacing=5)), 0)
         self.assertEqual(free_count(self.build('skin', fillBlank=0)), 0)

@@ -91,8 +91,19 @@ tr.look{color:#925325}tr.skipped{color:#aa2751}small{color:#4c676c}
             continue
     return ''
 
-def run(job,folder):
+def _edge_roles(mesh):
+    """Keep display-only labels separate from the editable mesh."""
+    groups={}
+    if len(mesh)>=4:
+        for edge,role in zip(mesh[2],mesh[3]):
+            groups.setdefault(str(role),[]).append(list(map(int,edge)))
+    return groups
+
+
+def run(job,folder,preview_cache=None):
     action=job.get('action')
+    if preview_cache is not None and (action!='preview' or job.get('interactivePreview') is not True):
+        raise ValueError('实时预览进程仅接受交互式预览')
     if job.get('clipEdits'):
         raise ValueError('测试版只能查看已有剪贴关系')
     if action=='learn':
@@ -109,14 +120,23 @@ def run(job,folder):
     if action in ('preview','save','prepare','edit','validate'):
         import profiles
         job['profile']=profiles.from_job(job)
-    p,src,session,info=open_document(job,folder,progress)
+    opener=preview_cache.open if preview_cache is not None else open_document
+    p,src,session,info=opener(job,folder,progress)
     lookup={item['id']:item for item in p.items}
     old=sum(row['points'] for row in p.items)
     if action=='scan':
         from overview import build_overview
         view=build_overview(p,session,progress)
+        if job.get('interactivePreview') is True:
+            # Coordinates are in the full texture frame, even if the layer
+            # browser uses a thumbnail. Read-only layers may have valid faces.
+            import manual
+            for item in p.items:
+                record=p._records[item['id']]
+                if 'xy' in record:
+                    item['sourceMesh']=manual.pack((record['xy'],record['faces']),record['size'])
         return dict(items=p.items,total=old,message=f"读取 {len(p.items)} 个图层，{info['masks']} 层有蒙版",**info,**view)
-    relations=describe_masks(p)
+    if action=='save':relations=describe_masks(p)
     if not isinstance(job.get('ids'),list) or any(not isinstance(k,str) for k in job['ids']):
         raise ValueError('请按图层 ID 列表选择要布点的图层')
     ids=list(dict.fromkeys(job['ids']))
@@ -136,6 +156,8 @@ def run(job,folder):
     edits=job.get('manualMeshes',{})
     if not isinstance(edits,dict) or any(k not in lookup for k in edits):
         raise ValueError('手工网格应按当前工程的图层 ID 提供')
+    if action!='validate' and any(isinstance(value,dict) and 'segments' in value for value in edits.values()):
+        raise ValueError('请先保存修改并通过网格校验，再写入工程')
     preserved=job.get('preservedIds',[])
     if not isinstance(preserved,list) or any(not isinstance(k,str) or k not in edits for k in preserved):
         raise ValueError('找不到要保留的已布网格，请重新打开最近保存的工程')
@@ -148,7 +170,7 @@ def run(job,folder):
     common,settings=layer_options(job,lookup)
     job['layerSettings']=settings
     import manual, symmetry
-    plan=None
+    plan=preview_cache.plan if preview_cache is not None else None
     changes={}; stats=[]; new=old
     limit=job['profile']['params']['limit']
     if limit==-1:limit=len(lookup)*100
@@ -168,6 +190,8 @@ def run(job,folder):
     # Process the outline first even when the Parts palette lists the skin above it.
     ids.sort(key=lambda key: linked_mesh.is_skin(lookup[key]['path']))
     p.linked_meshes=changes
+    # Only a later automatic layer in this batch can consume a mirror.
+    pending_pairs={k:None for k in ids if k not in edits} if batch else None
     applied={}
     for i,k in enumerate(ids):
         item=lookup[k]
@@ -203,14 +227,17 @@ def run(job,folder):
             elif scope=='original':
                 m,s=manual.original(p.original(k))
             else:
-                if plan is None:plan=symmetry.load(p,session)
+                if plan is None:
+                    plan=symmetry.load(p,session)
+                    if preview_cache is not None and preview_cache.document is not None:
+                        preview_cache.plan=plan
                 # Both copies use the same reference scale even when one
                 # source transform has a different magnification.
                 anchor=plan.get(k,{}).get('leader',k)
                 layout=canvas_layout(im,p._records[anchor]['affine'],canvas,strength,params['sizeContrast'])
                 scale=layout['densityScale']
                 args=dict(settings.get(k,common),alphaThreshold=cutoff,**layout)
-                m,s=linked_mesh.generate(p,lookup,plan,k,im,args,canvas)
+                m,s=linked_mesh.generate(p,lookup,plan,k,im,args,canvas,pending_pairs)
             s.update(alphaThreshold=cutoff,densityScale=round(scale,5))
             if (item.get('canUnlock') or p._records[k].get('cutout')) and action!='edit':
                 p.check_transfer(k,*m[:2])
@@ -219,6 +246,8 @@ def run(job,folder):
                 raise ValueError(f"{item['path']}（{k}）　{exc}") from exc
             stats.append(dict(entry,error=str(exc),status='skipped',category='',type='—',points=item['points']))
             continue
+        if action=='prepare':
+            entry['edgeRoles']=_edge_roles(m)
         changes[k]=m[:2]
         entry.update(s,status={'edit':'editing','validate':'validated','preview':'previewed','prepare':'prepared','save':'saved'}[action])
         stats.append(entry)
@@ -230,13 +259,25 @@ def run(job,folder):
             mode=s['type'] if scope in ('manual','original','preserved') else SCOPE_NAMES[scope]+'  ·  '+s['type']
             result=dict(message=f"{mode}  ·  {item['points']} → {s['points']} 点  ·  {s['faces']} 面  ·  细长面 {s['thin']} 个"+note,
                         total=new,stats=entry)
-            if action=='preview':
+            if action=='preview' and job.get('interactivePreview') is True:
+                result['edgeRoles']=_edge_roles(m)
+                # Ordinary layers already have a full-resolution scan image.
+                # Only send replacement art when necessary, never a raster grid.
+                if job.get('needArtwork') or (max(raw.size)>1600 and not job.get('reuseArtwork')):
+                    target=folder/'artwork.png'
+                    raw.save(target,compress_level=1)
+                    result['artwork']=str(target)
+                if cutoff and cutoff!=job.get('reuseFilteredAlpha'):
+                    target=folder/'filtered.png'
+                    im.save(target,compress_level=1)
+                    result['filtered']=str(target)
+            elif action=='preview':
                 from diagram import preview
                 target=folder/'preview.png'
                 preview(raw,item,p.original(k),m,s,target,masked=im)
                 result['preview']=str(target)
-            if action!='preview' or scope in ('manual','preserved'):
-                result['mesh']=manual.pack(m,im.size,cutoff)
+            # Editing a preview must start with the exact mesh shown to the user.
+            result['mesh']=manual.pack(m,im.size,cutoff)
             return result
     if not changes:
         reasons='\n'.join(dict.fromkeys(str(r['error']) for r in stats))
@@ -263,15 +304,26 @@ def run(job,folder):
         result['completedMeshes']={k:manual.pack(m,p._records[k]['size'],applied[k]) for k,m in changes.items()}
     return result
 
-if __name__=='__main__':
-    if len(sys.argv)!=2:raise SystemExit('请从织点.exe启动。')
-    for stream in (sys.stdout,sys.stderr):
-        if stream is not None:stream.reconfigure(encoding='utf-8',errors='replace')
-    job=Path(sys.argv[1]).resolve()
+def _respond(job, cache=None):
     try:
-        response=dict(ok=True,error='',**run(json.loads(job.read_text('utf-8-sig')),job.parent))
+        request=json.loads(job.read_text('utf-8-sig'))
+        response=dict(ok=True,error='',**run(request,job.parent,cache))
     except Exception as exc:
         response=dict(ok=False,errorCode=getattr(exc,'code',''),error=str(exc) or '工程处理失败，请检查图层和文件格式。')
     result=job.with_name('result.json')
     result.write_text(json.dumps(response,ensure_ascii=False,default=int),'utf-8')
-    raise SystemExit(0 if response['ok'] else 1)
+    return 0 if response['ok'] else 1
+
+
+if __name__=='__main__':
+    if len(sys.argv)!=2:raise SystemExit('请从织点.exe启动。')
+    for stream in (sys.stdin,sys.stdout,sys.stderr):
+        if stream is not None:stream.reconfigure(encoding='utf-8',errors='replace')
+    if sys.argv[1]=='--preview-worker':
+        from document import PreviewCache
+        cache=PreviewCache()
+        for line in sys.stdin:
+            _respond(Path(line.rstrip('\r\n')).resolve(),cache)
+            print('preview-done',flush=True)
+    else:
+        raise SystemExit(_respond(Path(sys.argv[1]).resolve()))

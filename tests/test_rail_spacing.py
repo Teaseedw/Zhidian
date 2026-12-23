@@ -46,6 +46,17 @@ class RailSpacing(unittest.TestCase):
         # An empty new triangle is never a valid way to meet the count.
         empty=np.zeros_like(alpha)
         self.assertEqual(len(paintmesh._pair_outer_bends((q,t,e,c),empty)[0]),len(q))
+    def test_pixel_distances_match_scipy(self):
+        # Include an all-painted layer and a very long narrow strip whose
+        # squared diagonal exceeds the signed 32-bit integer range.
+        from scipy.ndimage import distance_transform_edt
+        rng=np.random.default_rng(743)
+        for shape in ((53,61),(1,17),(47000,2)):
+            for fraction in (0,.05,.8,1):
+                with self.subTest(shape=shape,fraction=fraction):
+                    mask=rng.random(shape)<fraction
+                    expected=distance_transform_edt(mask).astype(np.float32)
+                    np.testing.assert_array_equal(paintmesh._distance32(mask),expected)
 
     def test_local_fade_does_not_cut_across_strand(self):
         y,x=np.mgrid[:270,:90]

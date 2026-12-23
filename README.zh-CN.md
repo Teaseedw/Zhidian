@@ -2,21 +2,23 @@
 
 [English](README.md) · **简体中文**
 
-**[下载织点 v0.3.2 测试版 · Windows x64（ZIP）](https://github.com/Teaseedw/Zhidian/releases/download/v0.3.2/Zhidian-v0.3.2-Windows-x64.zip)** · [更新说明](https://github.com/Teaseedw/Zhidian/releases/tag/v0.3.2)
+**[下载织点 v0.3.3 测试版 · Windows x64（ZIP）](https://github.com/Teaseedw/Zhidian/releases/download/v0.3.3/Zhidian-v0.3.3-Windows-x64.zip)** · [更新说明](https://github.com/Teaseedw/Zhidian/releases/tag/v0.3.3)
 
 <img align="right" src="docs/leg-warmer.png" width="330" alt="腿套布点实测，外排沿轮廓，内部网格顺着紫色缝线转弯">
 
 织点可以给 Live2D Cubism 的 `.cmo3` 工程自动布点。除了沿着线稿护边，它还会顺着高光、阴影和色块交界布点。你可以逐层预览，手动调整网格，分几批布完再一起保存。
 
-**v0.3.2 测试版** · Windows x64 · 中文界面 · 本地运行
+**v0.3.3 测试版** · Windows x64 · 中文界面 · 本地运行
 
 看右边这只腿套，外排的点顺着腿套开口和褶边走。再看里面那条紫色缝线，网格也跟着它一起转弯。
 
-## v0.3.2 更新速览
+## v0.3.3 更新速览
 
-正常退出时自动记住统一参数、图层类型和分类覆盖。点击「重置」恢复个人默认设置。
+在图层列表或预览画布按 **↑ / ↓** 切换图层，保留勾选和各层视角。
 
-两排护边在弯道处交错得更均匀，同组脸线与脸皮的轮廓衔接更平滑，细发丝和睫毛末端增加了支撑点。[查看自 v0.2.4 以来的更新](https://github.com/Teaseedw/Zhidian/releases/tag/v0.3.2)。
+按 **Ctrl+M** 在主窗口编辑网格。按 **B** 圈选顶点，按住 **Shift** 追加，按 **Delete** 删除选点。想单独调整一块区域的点距，可打开「图层 → 局部密度…」，圈住完整网格面后拖动滑块。
+
+如果程序意外退出，重新打开原工程时可以恢复已确认的网格。尚未确认的编辑草稿不会暂存。
 
 ## 第一次使用
 
@@ -55,6 +57,7 @@
 py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install --only-binary=:all: -r requirements.txt
 .\.venv\Scripts\python.exe -B -m unittest discover -s tests
+dotnet run --project tests/MeshDraftTests
 .\build.ps1 -Python (Resolve-Path .\.venv\Scripts\python.exe).Path -UseCurrentEnvironment
 ```
 
@@ -65,6 +68,8 @@ py -3.11 -m venv .venv
 [使用说明](docs/使用说明.txt) · [个人配置说明](docs/个人配置说明.md) · [更新日志](更新日志.txt)
 
 ## 作者与许可
+
+感谢 [jiangxiaoyu1224](https://github.com/jiangxiaoyu1224) 在 [PR #1](https://github.com/Teaseedw/Zhidian/pull/1) 中贡献图层切换、网格编辑、局部密度、暂存恢复和性能优化。
 
 作者 **茶籽qnq**（Teaseedw）。感谢 @水沝_淼 的 [AutoPointStandalone](https://github.com/liushui7272/AutoPointStandalone)，为护边错位排点、轮廓和内部密度分开调节提供了思路。织点是独立开发的第三方工具，与 Live2D 公司无隶属关系。
 
