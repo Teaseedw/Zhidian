@@ -1,8 +1,9 @@
 """Geometry shared by the file worker and live selection. All points use source pixels."""
 import re
 import numpy as np
-from scipy.ndimage import distance_transform_edt, binary_erosion
+from scipy.ndimage import binary_erosion
 from scipy.spatial import cKDTree
+from paintmesh import pixel_distances
 import triangle
 import meshpolicy
 import symmetry
@@ -37,7 +38,8 @@ def _locate(project,lookup,k,alpha):
     group=lookup[k]['path'].rpartition('/')[0]
     dst=project._records[k]['affine']
     opaque=alpha>0
-    if not opaque.any():return
+    area=np.count_nonzero(opaque)
+    if not area:return
     h,w=alpha.shape
     border=None
     hits=[]
@@ -51,11 +53,14 @@ def _locate(project,lookup,k,alpha):
         try:im=project.image(id_)
         except (ValueError,KeyError,OSError):continue
         a=np.asarray(im.getchannel('A'))
-        y,x=np.nonzero(a>max(0,int(a.max())//5))
-        if len(x)<12 or len(x)>.38*opaque.sum():continue
-        xy=_map(np.column_stack((x+.5,y+.5))[::max(1,len(x)//4000)],rec['affine'],dst)
+        painted=a>max(0,int(a.max())//5)
+        count=np.count_nonzero(painted)
+        if count<12 or count>.38*area:continue
+        # Sample the same row-major pixels before allocating float coordinates.
+        y,x=np.divmod(np.flatnonzero(painted)[::max(1,count//4000)],a.shape[1])
+        xy=_map(np.column_stack((x+.5,y+.5)),rec['affine'],dst)
         if border is None:
-            border=distance_transform_edt(~(opaque & ~binary_erosion(opaque)))
+            border=pixel_distances(~(opaque & ~binary_erosion(opaque)))
         ij=np.clip(xy.astype(int),[0,0],[w-1,h-1])
         d=border[ij[:,1],ij[:,0]]+np.linalg.norm(ij+.5-xy,axis=1)
         tolerance=max(4,min(w,h)*.025)

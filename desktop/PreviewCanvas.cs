@@ -15,7 +15,7 @@ internal sealed partial class MeshView
     {
         public readonly MeshData Data;
         public readonly (Edge Edge,int Role)[] Edges;
-        public readonly List<int[]> Thin=[];
+        public readonly int ThinCount;
         public readonly PointF[] Projected;
         public readonly int[] Roles;
         public readonly bool RimIsAxis;
@@ -32,10 +32,21 @@ internal sealed partial class MeshView
                     if(role==0)continue;
                     foreach(var pair in group)labels[new(pair[0],pair[1])]=role;
                 }
-            Edges=MeshTools.Edges(mesh).Select(e=>(e,labels.GetValueOrDefault(e))).ToArray();
-            Roles=Edges.Select(e=>e.Role).Where(role=>role!=0).Distinct().Order().ToArray();
-            foreach(var face in mesh.Triangles)
-                if(MeshTools.ThinFace(mesh.Points,face))Thin.Add(face);
+            var edges=MeshTools.Edges(mesh);
+            Edges=new (Edge,int)[edges.Count];
+            int index=0;
+            var used=new bool[RoleColors.Length];
+            foreach(var edge in edges)
+            {
+                int role=labels.GetValueOrDefault(edge);
+                Edges[index++]=(edge,role);
+                used[role]=true;
+            }
+            Roles=Enumerable.Range(1,used.Length-1).Where(role=>used[role]).ToArray();
+            // Only the result pane reports thin-face statistics.
+            if(preview!=null)
+                foreach(var face in mesh.Triangles)
+                    if(MeshTools.ThinFace(mesh.Points,face))ThinCount++;
         }
     }
     private Overlay? before,after;
@@ -299,7 +310,7 @@ internal sealed partial class MeshView
         {
             string count=$"{data.Data.Points.Length:N0} 点";
             if(data==after&&before!=null)count=$"{before.Data.Points.Length:N0} → "+count;
-            text=$"{count}    {data.Edges.Length:N0} 边    {data.Data.Triangles.Length:N0} 面    细长面 {data.Thin.Count:N0}";
+            text=$"{count}    {data.Edges.Length:N0} 边    {data.Data.Triangles.Length:N0} 面    细长面 {data.ThinCount:N0}";
             if(data.Data.AlphaThreshold>0)text+=$"    α > {data.Data.AlphaThreshold}";
         }
         Ui.Draw(g,info,text,Font,Ui.Dim,TextFormatFlags.HorizontalCenter);

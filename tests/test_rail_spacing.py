@@ -55,8 +55,18 @@ class RailSpacing(unittest.TestCase):
             for fraction in (0,.05,.8,1):
                 with self.subTest(shape=shape,fraction=fraction):
                     mask=rng.random(shape)<fraction
-                    expected=distance_transform_edt(mask).astype(np.float32)
-                    np.testing.assert_array_equal(paintmesh._distance32(mask),expected)
+                    expected=distance_transform_edt(mask)
+                    np.testing.assert_array_equal(paintmesh.pixel_distances(mask),expected)
+                    np.testing.assert_array_equal(paintmesh._distance32(mask),expected.astype(np.float32))
+
+    def test_ridge_sampling_uses_neighbors_across_row_blocks(self):
+        y,x=np.indices((307,513),dtype=np.float32)
+        possible=(x%5)!=0
+        ones=np.ones_like(y)
+        contrast=paintmesh._ridge_contrast([y,x],possible,ones,np.zeros_like(y),ones,2.)
+        expected=np.minimum(y+2,len(y)-1)-np.maximum(y-2,0)
+        expected[~possible]=0
+        np.testing.assert_array_equal(contrast,expected)
 
     def test_local_fade_does_not_cut_across_strand(self):
         y,x=np.mgrid[:270,:90]

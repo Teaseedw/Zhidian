@@ -3,6 +3,7 @@ The staggered middle row follows the idea in AutoPointStandalone/ribbon_rings.
 """
 import numpy as np
 import inkrail
+from paintmesh import pixel_distances
 from scipy import ndimage as nd
 from scipy.spatial import cKDTree
 from scipy.sparse import coo_matrix
@@ -103,7 +104,8 @@ def _prepare(alpha, force, smoothing=1., short=False):
         if count.max()<.95*count.sum():
             return
         mask=lab==(1+count.argmax())
-    dist=nd.distance_transform_edt(np.pad(mask,1))[1:-1,1:-1]
+    del lab
+    dist=pixel_distances(np.pad(mask,1))[1:-1,1:-1]
     r=float(dist.max())
     if r>max(14,min(w,h)*.06) and not force:
         return
@@ -111,6 +113,7 @@ def _prepare(alpha, force, smoothing=1., short=False):
     filled=nd.binary_fill_holes(nd.binary_closing(np.pad(alpha>0,4),iterations=2))[4:-4,4:-4]
     closed=filled.sum()>max(250,3.4*n)
     seed=_loop(alpha,filled) if closed else _trace(mask,dist)
+    del filled,dist
     if seed is None or len(seed)<10:
         return
     if closed:seed=np.vstack([seed,seed[0]])
