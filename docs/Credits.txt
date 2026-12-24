@@ -1,0 +1,19 @@
+Zhidian v0.3.4 Beta
+By Chazi (茶籽qnq)   @ChaziWorks   QQ 566951963
+Thanks to jiangxiaoyu1224 for layer navigation, mesh editing, local density, recovery and performance improvements (https://github.com/Teaseedw/Zhidian/pull/1).
+
+Thanks to @水沝_淼 for AutoPointStandalone (liushui7272 v1.0.5, GPL-3.0-only).
+https://github.com/liushui7272/AutoPointStandalone/tree/b7e2488e17c849cb376c0761b8e4af067b57f759
+Reference for staggered stroke rows, separate edge and interior density, and a desktop interface with a local engine. Zhidian implements its own workflow using constrained triangulation, detail tracing, coverage checks and CMO3 file handling. AutoPointStandalone is not required.
+
+Microsoft .NET 8.0.22 / Windows Desktop x64
+Python 3.11.7
+NumPy 1.26.4
+SciPy 1.11.4
+Pillow 11.3.0
+Triangle Python binding 20250106   https://github.com/drufat/triangle
+Triangle mesh generator   https://www.cs.cmu.edu/~quake/triangle.html
+Built using PyInstaller 6.21.0.
+Zhidian reads and writes CMO3 independently. It contains no Live2D software and is not affiliated with or endorsed by Live2D.
+
+The MIT license covers original Zhidian code. Third-party licenses apply separately. See notices and the dist-info folders in engine/_internal. The underlying Triangle library has commercial distribution restrictions. See notices/Triangle-README.txt and https://www.cs.cmu.edu/~quake/triangle.html

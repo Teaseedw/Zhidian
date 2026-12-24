@@ -33,8 +33,8 @@ def describe_masks(project):
 def open_document(job,folder,progress):
     source=Path(job['source'])
     if source.suffix.lower()!='.cmo3' or not source.is_file() or source.resolve().suffix.lower()!='.cmo3':
-        raise ValueError('测试版只支持已保存的 .cmo3 工程')
-    progress(0,1,'正在读取工程与剪贴关系')
+        raise ValueError('Open a saved .cmo3 project')
+    progress(0,1,'Reading layers and masks')
     p=Project(source)
     session=Path(job.get('session') or folder).resolve()
     session.mkdir(exist_ok=True,parents=True)
@@ -44,7 +44,7 @@ def open_document(job,folder,progress):
 def export_project(project,dest,changes):
     expected=_raw_masks(project._doc)
     def verify(saved):
-        if _raw_masks(saved)!=expected:raise ValueError('保存后的蒙版校验失败，文件未发布')
+        if _raw_masks(saved)!=expected:raise ValueError('Mask verification failed. Output not written.')
     project.save(dest,changes,verify_extra=verify)
 
 

@@ -26,20 +26,20 @@ internal abstract class DeskDialog:Form
 }
 internal sealed class AboutBox:DeskDialog
 {
-    public AboutBox():base("关于织点",454,310)
+    public AboutBox():base("About Zhidian",454,310)
     {
-        LabelAt("织点",24,16,81,42,21,true,Ui.Deep);
-        LabelAt(Program.VersionLabel+"  测试版  /  CMO3 离线布点",108,23,306,36,10,true,Ui.Teal);
-        LabelAt("作者",26,80,86,26,10,false,Ui.Dim);
-        LabelAt("茶籽qnq（全平台同名）",113,80,323,26,10,true);
-        LabelAt("QQ 群",26,117,86,26,10,false,Ui.Dim);
+        LabelAt("Zhidian",24,16,81,42,21,true,Ui.Deep);
+        LabelAt(Program.VersionLabel+"  Beta  /  Offline CMO3 meshing",108,23,306,36,10,true,Ui.Teal);
+        LabelAt("Author",26,80,86,26,10,false,Ui.Dim);
+        LabelAt("Chazi (茶籽qnq)",113,80,323,26,10,true);
+        LabelAt("QQ group",26,117,86,26,10,false,Ui.Dim);
         LabelAt("566951963",113,117,195,26,11,true,Ui.Accent);
-        var copy=Place(new ActionButton("复制群号"),320,113,109,33);
-        copy.Click+=(_,_)=>{try{Clipboard.SetText("566951963");copy.Text="已复制";}catch(System.Runtime.InteropServices.ExternalException){copy.Text="请手动复制";}};
-        LabelAt("感谢开源",26,154,86,26,10,false,Ui.Dim);
+        var copy=Place(new ActionButton("Copy ID"),320,113,109,33);
+        copy.Click+=(_,_)=>{try{Clipboard.SetText("566951963");copy.Text="Copied";}catch(System.Runtime.InteropServices.ExternalException){copy.Text="Copy manually";}};
+        LabelAt("Thanks",26,154,86,26,10,false,Ui.Dim);
         LabelAt("@水沝_淼",113,154,315,26,10,true);
-        LabelAt("AutoPointStandalone    /    本地几何布点思路参考",26,192,407,34,9,false,Ui.Dim);
-        AcceptButton=CancelButton=Place(new ActionButton("关闭",Tone.Primary){DialogResult=DialogResult.OK},323,253,106,35);
+        LabelAt("AutoPointStandalone    /    Geometry reference",26,192,407,34,9,false,Ui.Dim);
+        AcceptButton=CancelButton=Place(new ActionButton("Close",Tone.Primary){DialogResult=DialogResult.OK},323,253,106,35);
     }
 }
 internal sealed class LayerEditor:DeskDialog
@@ -53,18 +53,18 @@ internal sealed class LayerEditor:DeskDialog
     private bool updating;
     private string Code=>codes[Math.Max(0,kind.SelectedIndex)];
     public LayerSetting Result{get;private set;}
-    public LayerEditor(Layer item,LayerSetting basis):base("单层参数  ·  "+item.Display,824,606)
+    public LayerEditor(Layer item,LayerSetting basis):base("Layer settings  ·  "+item.Display,824,606)
     {
         WindowPlacement.Track(this,"layer");
         Result=start=basis;
         LabelAt(item.Display,22,9,615,37,13,true,Ui.Deep);
         LabelAt(item.Path+"    /    "+item.Id,23,45,612,23,9,false,Ui.Dim);
-        LabelAt("图层类型",23,85,94,26,9.5f,true);
-        kind.Items.Add("自动识别");kind.Items.AddRange(Profile.Categories.Values.Cast<object>().ToArray());
+        LabelAt("Layer type",23,85,94,26,9.5f,true);
+        kind.Items.Add("Auto");kind.Items.AddRange(Profile.Categories.Values.Cast<object>().ToArray());
         kind.SelectedIndex=Math.Max(0,Array.IndexOf(codes,basis.Category));
         Place(kind,123,84,162,28);
-        LabelAt("阈值、大小区分度、画布降密与上限沿用统一参数。",427,80,358,34,9,false,Ui.Teal);
-        var help=LabelAt("把鼠标放在参数上查看说明。绿色数字是可调范围。",23,455,785,35,9.5f,true,Ui.Teal);
+        LabelAt("Uses global thresholds, scaling and limit.",427,80,358,34,9,false,Ui.Teal);
+        var help=LabelAt("Hover for help. Green numbers show the allowed range.",23,455,785,35,9.5f,true,Ui.Teal);
         var fields=Profile.Definitions.Where(d=>d.Key is not ("limit" or "minLayerSize" or "alphaThreshold" or "canvasAdapt" or "sizeContrast")).ToArray();
         int rows=(fields.Length+1)/2;
         for(int i=0;i<fields.Length;i++)
@@ -72,7 +72,7 @@ internal sealed class LayerEditor:DeskDialog
             var def=fields[i];int x=i<rows?23:427,y=122+36*(i%rows);
             var cap=LabelAt(def.Label,x,y,121,27,9.5f);
             var num=Place(def.Numeric(basis.Profile.Params[def.Key]),x+125,y,110,29);
-            var range=LabelAt(def.Range,x+273,y,107,27,9,false,Ui.Teal);
+            var range=LabelAt(def.Range,x+279,y,101,27,9,false,Ui.Teal);
             void Explain(object? sender,EventArgs e)
             {
                 var two=values.First(v=>v.def.Key=="rows").num.Value==2;
@@ -86,19 +86,19 @@ internal sealed class LayerEditor:DeskDialog
             }
             values.Add((def,num,cap));
             if(def.IsChoice)Describe(Place(def.Selector(num,tips),x+125,y,134,29));
-            else Describe(LabelAt(def.Unit,x+241,y,31,27,9,false,Ui.Dim));
+            else Describe(LabelAt(def.Unit,x+239,y,37,27,9,false,Ui.Dim));
             Describe(cap);Describe(num);Describe(range);
             if(def.Key is "outlineOnly" or "rows" or "fillBlank")num.ValueChanged+=(_,_)=>{if(!updating)UpdateDistances();};
             num.ValueChanged+=(_,_)=>{if(!updating){changed.Add(def.Key);cap.ForeColor=Ui.Accent;cap.Text=cap.Text.TrimEnd(' ','*');Explain(null,EventArgs.Empty);}};
         }
         kind.SelectedIndexChanged+=(_,_)=>Sync();
         Sync();
-        LabelAt("自动识别时，带 * 的项目按分类取值。手动修改的项目优先于分类设置。\r\n确认后会复制本层设置并勾选此层。要重新跟随统一参数，可点「恢复统一」。",
+        LabelAt("* uses a category override in Auto. Manual values take priority.",
             23,490,775,45,9,false,Ui.Dim);
-        var reset=Place(new ActionButton("撤销本次修改",Tone.Link),15,552,125,35);
+        var reset=Place(new ActionButton("Revert",Tone.Link),15,552,125,35);
         reset.Click+=(_,_)=>{changed.Clear();kind.SelectedIndex=Math.Max(0,Array.IndexOf(codes,start.Category));Sync();};
-        CancelButton=Place(new ActionButton("取消"){DialogResult=DialogResult.Cancel},562,551,91,36);
-        var save=Place(new ActionButton("应用到该层",Tone.Primary),663,551,136,36);
+        CancelButton=Place(new ActionButton("Cancel"){DialogResult=DialogResult.Cancel},562,551,91,36);
+        var save=Place(new ActionButton("Apply",Tone.Primary),663,551,136,36);
         AcceptButton=save;
         save.Click+=(_,_)=>{Result=Resolve();DialogResult=DialogResult.OK;};
     }

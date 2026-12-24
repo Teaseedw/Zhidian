@@ -1,8 +1,8 @@
-"""Command worker for 织点. No socket, credentials, cloud service or model."""
+"""Command worker for Zhidian. No socket, credentials, cloud service or model."""
 import os, sys, json, html
 from pathlib import Path
 from datetime import datetime
-SCOPE_NAMES = {'global':'统一', 'single':'单独', 'manual':'手工', 'original':'原始', 'preserved':'保留已布'}
+SCOPE_NAMES = {'global':'Global', 'single':'Custom', 'manual':'Manual', 'original':'Original', 'preserved':'Retained'}
 for name in ('MKL_NUM_THREADS','OPENBLAS_NUM_THREADS','OMP_NUM_THREADS'):
     os.environ[name]='1'
 
@@ -17,19 +17,19 @@ def layer_options(job, lookup):
     def category(options):
         value=options.get('category','auto')
         if not isinstance(value,str) or (value!='auto' and value not in profiles.CATEGORIES):
-            raise ValueError('请检查图层类型')
+            raise ValueError('Check layer type')
         return value
 
     common=dict(profile=job['profile'],category=category(job))
     settings=job.get('layerSettings',{})
     if not isinstance(settings,dict):
-        raise ValueError('单层设置应按图层 ID 提供')
+        raise ValueError('Supply overrides by layer  ID  ')
     per_layer={}
     for key,options in settings.items():
         if key not in lookup:
-            raise ValueError(f'工程中找不到单独设置的图层 {key}，请重新打开工程')
+            raise ValueError(f'Override layer missing  {key}. Reopen the project.')
         if not isinstance(options,dict) or 'profile' not in options or set(options)-{'profile','category'}:
-            raise ValueError(f'图层 {key} 的单层设置只接受 profile 和可选的 category')
+            raise ValueError(f'Layer  {key}  accepts only  profile  and optional  category')
         try:
             profile=profiles.normalize(options['profile'])
             # The limit applies once to the entire model, including unchanged
@@ -38,7 +38,7 @@ def layer_options(job, lookup):
                 profile['params'][field]=common['profile']['params'][field]
             per_layer[key]=dict(profile=profile,category=category(options))
         except ValueError as exc:
-            raise ValueError(f'图层 {key} 的单层设置有误。{exc}') from exc
+            raise ValueError(f'Layer  {key}  has invalid settings.{exc}') from exc
     return common,per_layer
 
 
@@ -51,39 +51,39 @@ def audit_file(dst,source,rows,old,new,job,relations,warnings):
         vals=(rec['path'],rec['id'],mode,rec['type'],rec.get('alphaThreshold','—'),f"{rec['densityScale']:.0%}" if 'densityScale' in rec else '—',rec['before'],rec.get('points','—'),rec.get('faces','—'),
               '—' if rec['scope'] in ('manual','preserved') else rec.get('guides','—'),
               rec.get('thin','—'),rec.get('empty','—'),rec.get('lost','—'),
-              '保留原网格，'+rec['error'] if rec.get('error') else '已写入，复看细长面' if rec.get('thin') else '已写入')
+              'Kept original, '+rec['error'] if rec.get('error') else 'Saved. Review narrow faces' if rec.get('thin') else 'Saved')
         contents.append('<tr class="'+style+'">'+''.join('<td>'+esc(v)+'</td>' for v in vals)+'</tr>')
     done=sum('error' not in rec for rec in rows)
-    doc='''<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>织点 · 布点检查</title><style>
+    doc='''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Zhidian · Mesh report</title><style>
 body{font:15px/1.7 "Microsoft YaHei UI",sans-serif;color:#303030;background:#f2f2f2;padding:2vw}
 h1{font-size:27px}strong{color:#145ca5}section{padding:18px 24px;border-radius:6px;background:white;overflow:auto;margin:10px 0}
 table{width:100%;border-collapse:collapse;font-size:14px}
 td,th{border-bottom:1px solid #dbe4e4;padding:10px;text-align:right}
 th{background:#dedede;white-space:nowrap}td:first-child,th:first-child,td:last-child{text-align:left}
 tr.look{color:#925325}tr.skipped{color:#aa2751}small{color:#4c676c}
-</style><h1>织点　·　布点检查</h1>'''
+</style><h1>Zhidian · Mesh report</h1>'''
     doc+=f"<p>{esc(source.name)}　→　{esc(dst.name)}　<small>{datetime.now():%Y-%m-%d %H:%M}</small></p>"
-    doc+=f"<section><strong>整模 {old:,} → {new:,} 点　｜　{sum(bool(x['sources']) for x in relations)} 个图层有剪贴蒙版</strong>"
+    doc+=f"<section><strong>Model  {old:,} → {new:,}  vertices · {sum(bool(x['sources']) for x in relations)}  clipped layers</strong>"
     for msg in warnings:doc+='<p class="look">'+esc(msg)+'</p>'
     conf=job['profile']
     singles={rec['id']:job['layerSettings'][rec['id']] for rec in rows if rec['scope']=='single'}
     edited=sum(rec['scope']=='manual' for rec in rows)
     carried=sum(rec['scope']=='preserved' for rec in rows)
-    doc+=f"<p>统一配置「{esc(conf['name'])}」。选中 {len(rows)} 件，其中 {len(singles)} 件使用单独设置，{edited} 件使用手工网格，{carried} 件保留已布结果。写入 {done} 件，保留 {len(rows)-done} 件原网格。</p>"
-    doc+='<details><summary>查看统一参数与分类覆盖</summary><pre>'+esc(json.dumps(conf,ensure_ascii=False,indent=2))+'</pre></details>'
+    doc+=f"<p>Profile “{esc(conf['name'])}”. Selected  {len(rows)}  layers,  {len(singles)}  custom, {edited}  manual, {carried}  retained. Saved  {done} , kept  {len(rows)-done}  original.</p>"
+    doc+='<details><summary>Global and category settings</summary><pre>'+esc(json.dumps(conf,ensure_ascii=False,indent=2))+'</pre></details>'
     if singles:
-        doc+='<details><summary>查看单独设置及对应图层 ID</summary><pre>'+esc(json.dumps(singles,ensure_ascii=False,indent=2))+'</pre></details>'
-    doc+='<table><thead><tr>'+''.join('<th>'+k+'</th>' for k in ['部件路径','网格 ID','参数','实际分类','Alpha 阈值','画布系数','原点数','结果点数','三角面','色界边','细长面','空面','漏覆盖','处理结果'])+'</tr></thead>'
+        doc+='<details><summary>Layer overrides ID</summary><pre>'+esc(json.dumps(singles,ensure_ascii=False,indent=2))+'</pre></details>'
+    doc+='<table><thead><tr>'+''.join('<th>'+k+'</th>' for k in ['Layer path','Mesh ID','Settings','Category','Alpha threshold','Scale','Original','Vertices','Faces','Detail edges','Narrow','Empty','Uncovered','Result'])+'</tr></thead>'
     doc+='<tbody>'+''.join(contents)+'</tbody></table>'
-    doc+='<p>细长面指最小角低于 10° 的三角形。漏覆盖和空面按每层 Alpha 阈值以上的有效像素中心检查。原始贴图不变，低于或等于阈值的内容可能不再被网格覆盖。色界边表示网格中的纹理引导边。请在 Cubism 中复核实际变形。</p>'
-    doc+='</section><section><strong>剪贴关系</strong><p>下表列出工程中所有使用剪贴蒙版的目标层。</p><table><tr><th>目标图层</th><th>网格 ID</th><th>蒙版来源</th><th>关系</th></tr>'
+    doc+='<p>Narrow triangles have angles under  10°. Coverage is checked at pixel centers above the  Alpha  threshold. Textures are unchanged. Fainter pixels may fall outside the mesh. Detail edges follow color changes. Verify deformation in  Cubism .</p>'
+    doc+='</section><section><strong>Clipping</strong><p>Clipped layers in this project.</p><table><tr><th>Layer</th><th>Mesh ID</th><th>Source</th><th>Mode</th></tr>'
     for r in relations:
-        status='反向剪贴' if r['inverted'] else '剪贴'
+        status='Inverted' if r['inverted'] else 'Clipped'
         doc+='<tr><td>'+esc(r['target'])+'</td><td>'+esc(r['id'])+'</td><td>'+('<br>'.join(esc(s) for s in r['sources']))+'</td><td>'+status+'</td></tr>'
     doc+='</table></section></html>'
     for suffix in range(1000):
-        path=dst.with_name(dst.stem+'_检查'+('_'+str(suffix) if suffix else '')+'.html')
+        path=dst.with_name(dst.stem+'_Check'+('_'+str(suffix) if suffix else '')+'.html')
         try:
             with path.open('x',encoding='utf-8') as stream:stream.write(doc)
             return str(path)
@@ -103,20 +103,20 @@ def _edge_roles(mesh):
 def run(job,folder,preview_cache=None):
     action=job.get('action')
     if preview_cache is not None and (action not in ('preview','identify') or job.get('interactivePreview') is not True):
-        raise ValueError('实时预览进程仅接受交互式预览')
+        raise ValueError('This process only accepts interactive previews')
     if job.get('clipEdits'):
-        raise ValueError('测试版只能查看已有剪贴关系')
+        raise ValueError('Existing clips are read-only')
     if action=='learn':
         from learning import learn
         return learn(job,folder,progress)
     from document import open_document, export_project, describe_masks
-    if action not in ('identify','scan','preview','save','prepare','edit','validate'):raise ValueError('测试版不支持此操作')
+    if action not in ('identify','scan','preview','save','prepare','edit','validate'):raise ValueError('Unsupported action')
     src=Path(job['source']).resolve()
     if action=='save':
         dest=Path(job['dest']).resolve()
         if dest==src or dest.suffix.lower()!='.cmo3' or dest.exists():
-            raise ValueError('请另存到一个新的 .cmo3 文件，原工程和已有文件受保护')
-        if not dest.parent.is_dir():raise ValueError('保存文件夹不存在')
+            raise ValueError('Save to a new .cmo3 file. Originals are protected.')
+        if not dest.parent.is_dir():raise ValueError('Folder missing')
     if action in ('preview','save','prepare','edit','validate'):
         import profiles
         job['profile']=profiles.from_job(job)
@@ -141,38 +141,38 @@ def run(job,folder,preview_cache=None):
                 record=p._records[item['id']]
                 if 'xy' in record:
                     item['sourceMesh']=manual.pack((record['xy'],record['faces']),record['size'])
-        return dict(items=p.items,total=old,message=f"读取 {len(p.items)} 个图层，{info['masks']} 层有蒙版",**info,**view)
+        return dict(items=p.items,total=old,message=f"Read {len(p.items)} layers, {info['masks']} clipped",**info,**view)
     if action=='save':relations=describe_masks(p)
     if not isinstance(job.get('ids'),list) or any(not isinstance(k,str) for k in job['ids']):
-        raise ValueError('请按图层 ID 列表选择要布点的图层')
+        raise ValueError('Select layer  ID s to mesh')
     ids=list(dict.fromkeys(job['ids']))
     if not ids or any(k not in lookup for k in ids):
-        raise ValueError('请重新选择要布点的图层')
+        raise ValueError('Reselect layers')
     batch=action in ('prepare','save')
     unlocked=job.get('unlockedIds',[])
     if not isinstance(unlocked,list) or any(not isinstance(k,str) or k not in ids for k in unlocked):
-        raise ValueError('只可解除本次选中图层的保护')
+        raise ValueError('Only selected layers can be unlocked')
     confirmed=job.get('confirmedGlueIds',[])
     if not isinstance(confirmed,list) or any(not isinstance(k,str) or k not in unlocked for k in confirmed):
-        raise ValueError('胶水确认仅适用于本次已选且解除保护的图层')
+        raise ValueError('Confirm selected, unlocked glue layers only')
     if unlocked:
         p.unlock(unlocked,confirmed)
     if not batch and len(ids)!=1:
-        raise ValueError('编辑或预览时请选择一个图层')
+        raise ValueError('Select one layer')
     edits=job.get('manualMeshes',{})
     if not isinstance(edits,dict) or any(k not in lookup for k in edits):
-        raise ValueError('手工网格应按当前工程的图层 ID 提供')
+        raise ValueError('Use current layer  ID  ')
     if action!='validate' and any(isinstance(value,dict) and 'segments' in value for value in edits.values()):
-        raise ValueError('请先保存修改并通过网格校验，再写入工程')
+        raise ValueError('Apply and validate mesh edits before saving')
     preserved=job.get('preservedIds',[])
     if not isinstance(preserved,list) or any(not isinstance(k,str) or k not in edits for k in preserved):
-        raise ValueError('找不到要保留的已布网格，请重新打开最近保存的工程')
+        raise ValueError('Missing staged mesh. Reopen the saved project.')
     preserved=set(preserved)
     remember=job.get('remember') is True
     if action=='validate' and ids[0] not in edits:
-        raise ValueError('缺少要验证的手工网格')
+        raise ValueError('Missing manual mesh')
     if action=='edit' and type(job.get('editOriginal',False)) is not bool:
-        raise ValueError('请选择从原网格或自动布点开始编辑')
+        raise ValueError('Choose original or generated mesh')
     common,settings=layer_options(job,lookup)
     job['layerSettings']=settings
     import manual, symmetry
@@ -189,7 +189,7 @@ def run(job,folder,preview_cache=None):
     import layer_scope
     forced=job.get('forceIds',[])
     if not isinstance(forced,list) or any(action!='prepare' or key not in ids or key in edits for key in forced):
-        raise ValueError('只能重试本次未布点的图层')
+        raise ValueError('Only failed layers from this run can be retried')
     p.clip_threshold=0
     for rec in p._records.values():
         rec.pop('clipThreshold',None)
@@ -211,7 +211,7 @@ def run(job,folder,preview_cache=None):
         if action=='edit' and job.get('editOriginal'):scope='original'
         elif k in edits and action!='edit':scope='preserved' if k in preserved else 'manual'
         else:scope='single' if k in settings else 'global'
-        title={'manual':'校验手工网格','original':'读取原网格','preserved':'保留已布网格'}.get(scope,'正在布点')
+        title={'manual':'Checking manual mesh','original':'Reading original mesh','preserved':'Keeping current mesh'}.get(scope,'Meshing')
         progress(i,len(ids)+1,f"{title}  {i+1}/{len(ids)}   {item['name']}")
         entry=dict(id=k,path=item['path'],before=item['points'],scope=scope)
         try:
@@ -225,7 +225,7 @@ def run(job,folder,preview_cache=None):
                 layer_cutoff=scoped['profile']['params']['alphaThreshold']
                 if force:
                     if profiles.for_category(scoped['profile'],scoped['category'])['outlineOnly']:
-                        raise ValueError('仅外轮廓不支持强行布点')
+                        raise ValueError('Force mesh is unavailable with Outline only')
                     layer_cutoff=0
                 if layer_cutoff:
                     rec['clipThreshold']=layer_cutoff
@@ -245,7 +245,7 @@ def run(job,folder,preview_cache=None):
                 from overview import paint_size
                 size=paint_size(im)
                 if size<=threshold:
-                    raise ValueError(f'小图层，可见长边 {size} px ≤ {threshold} px')
+                    raise ValueError(f'Small layer, long side  {size} px ≤ {threshold} px')
             affine=p._records[k]['affine']
             if scope in ('manual','preserved'):
                 # For batch carry-over, the native writer already checks
@@ -253,14 +253,14 @@ def run(job,folder,preview_cache=None):
                 m,s=manual.validate_carried(edits[k],im,affine,(lambda: p.original(k)) if scope=='preserved' and 'xy' in p._records[k] else None,
                                     check_crossings=scope!='preserved' or action!='save',
                                     glued_source=p.original(k) if item.get('glued') or (scope=='preserved' and p._records[k].get('cutout')) else None)
-                if scope=='preserved':s.update(category='preserved',type='保留已布')
+                if scope=='preserved':s.update(category='preserved',type='Retained')
             elif force:
                 import weave, numpy as np
                 q,t,_=layer_scope.force_split(im,p.original(k),affine)
                 m=(q,t)
                 s=weave.summary(q,t)
                 _,peak=weave.raster(q,t,np.asarray(im.getchannel('A')))
-                s.update(category=scoped['category'],type='强行布点',lost=0,empty=int((peak==0).sum()),guides=0)
+                s.update(category=scoped['category'],type='Force mesh',lost=0,empty=int((peak==0).sum()),guides=0)
             elif scope=='original':
                 m,s=manual.original(p.original(k))
             else:
@@ -290,11 +290,11 @@ def run(job,folder,preview_cache=None):
         stats.append(entry)
         new+=s['points']-item['points']
         if not batch:
-            note=f"  ·  超出上限 {new-limit:,} 点" if limit and new>limit else ''
-            if abs(scale-1)>.00005:note+=f'  ·  画布系数 {scale:.0%}'
+            note=f"  ·  Over limit {new-limit:,} pts" if limit and new>limit else ''
+            if abs(scale-1)>.00005:note+=f'  ·  Scale {scale:.0%}'
             if cutoff:note+=f'  ·  Alpha > {cutoff}'
             mode=s['type'] if scope in ('manual','original','preserved') else SCOPE_NAMES[scope]+'  ·  '+s['type']
-            result=dict(message=f"{mode}  ·  {item['points']} → {s['points']} 点  ·  {s['faces']} 面  ·  细长面 {s['thin']} 个"+note,
+            result=dict(message=f"{mode}  ·  {item['points']} → {s['points']} pts  ·  {s['faces']} faces  ·  Narrow {s['thin']}  "+note,
                         total=new,stats=entry)
             if action=='preview' and job.get('interactivePreview') is True:
                 result['edgeRoles']=_edge_roles(m)
@@ -317,26 +317,26 @@ def run(job,folder,preview_cache=None):
             result['mesh']=manual.pack(m,im.size,cutoff)
             return result
     if not changes and action=='prepare' and job.get('reportSkipped') is True:
-        return dict(total=old,message=f'已跳过 {len(stats)} 层',records=stats,completedMeshes={})
+        return dict(total=old,message=f'Skipped {len(stats)} layers',records=stats,completedMeshes={})
     if not changes:
         reasons='\n'.join(dict.fromkeys(str(r['error']) for r in stats))
-        raise ValueError(f'所选 {len(stats)} 层均已跳过，未写入文件。\n'+reasons[:550])
+        raise ValueError(f'All  {len(stats)}  selected layers skipped. Nothing saved.\n'+reasons[:550])
     if limit and new>limit and new>old:
-        raise ValueError(f"预计整模 {new:,} 点，超出上限 {limit:,} 点的限制，共超出 {new-limit:,} 点。未写入文件，请调低身体或衣物密度后再试。")
+        raise ValueError(f"Projected total  {new:,}  pts exceeds  {limit:,}  by  {new-limit:,}  pts. Reduce body or clothing density and retry. Nothing saved.")
     if action=='prepare':
-        msg=f"已布 {len(changes)} 层，跳过 {len(ids)-len(changes)} 层，结果尚未另存。"
+        msg=f"Meshed {len(changes)} · Skipped {len(ids)-len(changes)} · Not saved yet."
         return dict(total=new, message=msg, records=stats,
                     completedMeshes={k:manual.pack(m,p._records[k]['size'],applied[k]) for k,m in changes.items()})
-    progress(len(ids),len(ids)+1,"正在保存副本并读回核对")
+    progress(len(ids),len(ids)+1,"Saving and checking copy")
     export_project(p,dest,changes)
     try:
         report=audit_file(dest,src,stats,old,new,job,relations,info['warnings'])
     except OSError:
         report=''
     count=len(changes); skipped=len(ids)-count
-    msg=f"已写入 {count} 件，整模 {old:,} → {new:,} 点。{info['masks']} 层有蒙版。"
-    if skipped:msg+=f'{skipped} 件保留原网格，请查看检查报告。'
-    if not report:msg+='工程已保存，但检查报告未能写入。'
+    msg=f"Layers saved {count} · Total {old:,} → {new:,} pts · Clipped {info['masks']}. "
+    if skipped:msg+=f'{skipped}  original meshes kept. See report.'
+    if not report:msg+='Saved project. Report unavailable.'
     progress(len(ids)+1,len(ids)+1,msg)
     result=dict(total=new,dest=str(dest),report=report,message=msg,records=stats,**info)
     if remember:
@@ -348,14 +348,14 @@ def _respond(job, cache=None):
         request=json.loads(job.read_text('utf-8-sig'))
         response=dict(ok=True,error='',**run(request,job.parent,cache))
     except Exception as exc:
-        response=dict(ok=False,errorCode=getattr(exc,'code',''),error=str(exc) or '工程处理失败，请检查图层和文件格式。')
+        response=dict(ok=False,errorCode=getattr(exc,'code',''),error=str(exc) or 'Check layers and file format.')
     result=job.with_name('result.json')
     result.write_text(json.dumps(response,ensure_ascii=False,default=int),'utf-8')
     return 0 if response['ok'] else 1
 
 
 if __name__=='__main__':
-    if len(sys.argv)!=2:raise SystemExit('请从织点.exe启动。')
+    if len(sys.argv)!=2:raise SystemExit('Start from Zhidian .exe.')
     for stream in (sys.stdin,sys.stdout,sys.stderr):
         if stream is not None:stream.reconfigure(encoding='utf-8',errors='replace')
     if sys.argv[1]=='--preview-worker':

@@ -11,29 +11,29 @@ from pathlib import Path
 
 VERSION = 1
 CATEGORIES = {
-    'eyelash': '睫毛',
-    'normal': '普通部件', 'hair': '头发', 'jewel': '饰品', 'face': '面部细节',
-    'body': '身体与衣物', 'skin': '大块底色', 'stroke': '细线', 'longHair': '长发'
+    'eyelash': 'Eyelashes',
+    'normal': 'General', 'hair': 'Hair', 'jewel': 'Accessories', 'face': 'Face detail',
+    'body': 'Body / clothing', 'skin': 'Flat skin', 'stroke': 'Thin lines', 'longHair': 'Long hair'
 }
 PROFILE_DIR = ((Path(sys.executable) if getattr(sys, 'frozen', False)
                 else Path(__file__)).resolve().parent.parent / 'profiles')
 try:
     DEFINITIONS = json.loads((PROFILE_DIR / 'parameters.json').read_text('utf-8-sig'))
 except (OSError, ValueError) as exc:
-    raise ValueError('找不到有效的 profiles/parameters.json，请完整解压织点。') from exc
+    raise ValueError('Missing or invalid  profiles/parameters.json. Extract the full ZIP.') from exc
 _FIELDS = {item['key']: item for item in DEFINITIONS}
 _DEFAULTS = {key: spec['default'] for key, spec in _FIELDS.items()}
 
 
 def _require_object(value, name):
     if not isinstance(value, dict):
-        raise ValueError(f'{name} 应为 JSON 对象')
+        raise ValueError(f'{name}  must be  JSON  object')
 
 
 def _check_fields(value, allowed, name):
     for key in value:
         if key not in allowed:
-            raise ValueError(f'{name} 含未知字段 {key}')
+            raise ValueError(f'{name}  unknown field  {key}')
 
 
 def _params(value, name, *, category=None):
@@ -43,29 +43,29 @@ def _params(value, name, *, category=None):
     for key, v in value.items():
         spec = _FIELDS[key]
         if category is not None and not spec['overridable']:
-            raise ValueError(f'{name} 不允许覆盖“{spec["label"]}”')
+            raise ValueError(f'{name}  cannot override “{spec["label"]}”')
         if category is not None and category not in spec['appliesTo']:
-            raise ValueError(f'{name} 不适用“{spec["label"]}”')
+            raise ValueError(f'{name}  does not use “{spec["label"]}”')
         number = type(v) in (int, float) and (type(v) is int or math.isfinite(v))
         if not number or (spec['type'] == 'integer' and type(v) is not int):
-            required = '整数' if spec['type'] == 'integer' else '有限数字'
-            raise ValueError(f'{name}.{key}（{spec["label"]}）应为{required}')
+            required = 'integer' if spec['type'] == 'integer' else 'finite number'
+            raise ValueError(f'{name}.{key} ({spec["label"]}) requires {required}')
         if not spec['min'] <= v <= spec['max']:
-            raise ValueError(f'{name}.{key}（{spec["label"]}）应在 '
-                             f'{spec["min"]} 至 {spec["max"]} {spec["unit"]}之间')
+            raise ValueError(f'{name}.{key} ({spec["label"]}) range  '
+                             f'{spec["min"]}  to  {spec["max"]} {spec["unit"]} ')
         result[key] = v
     return result
 
 
 def normalize(profile):
     """Validate every key including inactive overrides, returning a fresh value."""
-    _require_object(profile, '配置')
-    _check_fields(profile, ('version', 'name', 'params', 'overrides', 'caseLibrary'), '配置')
+    _require_object(profile, 'Profile')
+    _check_fields(profile, ('version', 'name', 'params', 'overrides', 'caseLibrary'), 'Profile')
     if type(profile.get('version')) is not int or profile['version'] != VERSION:
-        raise ValueError('不支持该配置版本，当前支持 version 1')
+        raise ValueError('Unsupported version. Expected  version 1')
     name = profile.get('name')
     if not isinstance(name, str) or not name.strip() or len(name)>80:
-        raise ValueError('配置名称不能为空，最多 80 个字符')
+        raise ValueError('Use a profile name up to  80  characters')
     params = _params(profile.get('params'), 'params')
     sections = profile.get('overrides', {})
     _require_object(sections, 'overrides')
@@ -79,7 +79,7 @@ def normalize(profile):
     if 'caseLibrary' in profile:
         library = profile['caseLibrary']
         if not isinstance(library, str) or len(library) > 256:
-            raise ValueError('caseLibrary 应为不超过 256 个字符的字符串')
+            raise ValueError('caseLibrary  must have at most  256  characters')
         result['caseLibrary'] = library
     return result
 
@@ -89,13 +89,13 @@ def from_job(opts):
     if 'profile' in opts:
         return normalize(opts['profile'])
     values = {key: opts[key] for key in _FIELDS if key in opts}
-    return normalize({'version': VERSION, 'name':'默认', 'params':values})
+    return normalize({'version': VERSION, 'name':'Default', 'params':values})
 
 
 def for_category(normalized, category):
     """Resolve a global profile for one concrete geometry class."""
     if category not in CATEGORIES:
-        raise ValueError(f'不能为类别 {category} 解析布点参数')
+        raise ValueError(f'Invalid category  {category} Reading settings')
     return normalized['params'] | normalized['overrides'].get(category, {})
 
 
@@ -129,13 +129,13 @@ def schema():
 
     return {
         '$schema': 'https://json-schema.org/draft/2020-12/schema',
-        'title': '织点个人布点配置 v1',
+        'title': 'Zhidian profile v1',
         'required': ['version', 'name', 'params'],
         **block({
             'version': {'type': 'integer', 'const': VERSION},
             'name': {'type': 'string', 'minLength': 1, 'maxLength':80, 'pattern':r'\S'},
             'caseLibrary': {'type': 'string', 'maxLength':256,
-                            'description':'可选的个人案例库标识，只跟随配置保存。'},
+                            'description':'Optional reference library ID.'},
             'params': block({k: numeric(v,False) for k,v in _FIELDS.items()}),
             'overrides': block(sections)
         }),

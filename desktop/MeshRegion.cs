@@ -43,7 +43,7 @@ internal static partial class MeshTools
             if(!face.All(selection.Contains)&&(reflected==null||!face.All(reflected.Contains)))continue;
             faces.Add(face.ToArray());
         }
-        if(faces.Count==0)throw new InvalidOperationException("请圈选一个或多个完整的闭合面，包括边界上的顶点。");
+        if(faces.Count==0)throw new InvalidOperationException("Select at least one entire closed face including all boundary vertices.");
         // A reflected face must follow the same boundary in reverse.
         if(mirror!=null)
             foreach(var face in faces)
@@ -52,7 +52,7 @@ internal static partial class MeshTools
                     int a=mirror.Partner(face[i]),b=mirror.Partner(face[(i+1)%face.Length]);
                     int c=mirror.Partner(face[(i+2)%face.Length]);
                     if(!next.TryGetValue((c,b),out int turn)||turn!=a)
-                        throw new InvalidOperationException("两侧网格面不对称，请先调整连线或关闭镜像。");
+                        throw new InvalidOperationException("Asymmetric faces. Adjust the edges or disable mirroring.");
                 }
         return faces;
     }
@@ -106,7 +106,7 @@ internal static partial class MeshTools
                 if(!paired.Add(face))continue;
                 var key=(mirror.Partner(face[1]),mirror.Partner(face[0]));
                 if(!sides.TryGetValue(key,out var other))
-                    throw new InvalidOperationException("没有对应的镜像面，请调整选区或关闭镜像。");
+                    throw new InvalidOperationException("No matching face. Adjust the selection or disable mirroring.");
                 groups.Add(paired.Add(other)?[face,other]:[face]);
             }
         }
@@ -134,7 +134,7 @@ internal static partial class MeshTools
             }
             else
             {
-                if(interior.Count==0)throw new InvalidOperationException("选区内没有可移除的内部顶点，请扩大选区或解锁内部点。");
+                if(interior.Count==0)throw new InvalidOperationException("No removable interior points. Expand the selection or unlock points.");
                 int remaining=-target;
                 var cells=faces;
                 var available=interior;
@@ -151,9 +151,9 @@ internal static partial class MeshTools
                     available=InteriorNeighbours(m,cells,symmetry);
                 }
                 if(m.Points.Length==OriginalCount)
-                    throw new InvalidOperationException("保留边界和手动删边后无法继续减少顶点，请调整选区。");
+                    throw new InvalidOperationException("Cannot reduce further while preserving the boundary and deleted edges. Adjust the selection.");
                 if(HasCollisions(m.Points,m.Lines))
-                    throw new InvalidOperationException("减少顶点会造成重叠或交叉，选区未修改。");
+                    throw new InvalidOperationException("Reduction would cause overlaps or crossings. Selection unchanged.");
             }
             m.TopologyChanged=true;
             return (m,selected);
@@ -163,7 +163,7 @@ internal static partial class MeshTools
     private static void RefineFaces(MeshGraph m,List<int[]> faces)
     {
         var p=m.Points;
-        if(p.Length+faces.Count>32767)throw new InvalidOperationException("增加顶点后超过单层顶点上限，请缩小选区。");
+        if(p.Length+faces.Count>32767)throw new InvalidOperationException("Layer vertex limit exceeded. Select a smaller area.");
         var opposite=new Dictionary<Edge,int>();
         var points=p.ToList();
         foreach(var face in faces)
@@ -175,7 +175,7 @@ internal static partial class MeshTools
             {
                 int a=face[k],b=face[(k+1)%face.Length];
                 if(Cross(p[a],p[b],center)<=Eps)
-                    throw new InvalidOperationException("选区含凹面，请先手动连线分成凸面后再调整。");
+                    throw new InvalidOperationException("Split concave faces into convex faces before proceeding.");
                 m.Lines.Add(new(a,tip));
                 var edge=new Edge(a,b);
                 if(opposite.TryAdd(edge,tip))continue;
@@ -193,7 +193,7 @@ internal static partial class MeshTools
         }
         m.Points=points.ToArray();
         if(HasCollisions(m.Points,m.Lines))
-            throw new InvalidOperationException("增加顶点会造成重叠或交叉，选区未修改。");
+            throw new InvalidOperationException("Adding points would cause overlaps or crossings. Selection unchanged.");
     }
 
     // A vertex is internal only if both sides of every incident edge are selected.
@@ -223,7 +223,7 @@ internal static partial class MeshTools
 
     private static void RelaxInterior(MeshGraph m,Dictionary<int,List<int>> neighbours)
     {
-        if(neighbours.Count==0)throw new InvalidOperationException("选区内没有可移动的内部顶点，请扩大选区或提高局部密度。");
+        if(neighbours.Count==0)throw new InvalidOperationException("No movable interior points. Select more faces or increase density.");
         var p=m.Points;
         var points=p.ToList();
         // Damped Laplacian smoothing with fixed boundary conditions.
@@ -236,7 +236,7 @@ internal static partial class MeshTools
                            (current[v][1]+row.Average(i=>current[i][1]))/2];
         }
         if(neighbours.Keys.All(v=>Dist2(p[v],points[v])<=Eps))
-            throw new InvalidOperationException("选区内的点已均匀分布。");
+            throw new InvalidOperationException("Points are already evenly spaced.");
         ApplyPositions(m,points.ToArray());
     }
 

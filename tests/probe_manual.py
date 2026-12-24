@@ -72,7 +72,7 @@ def main(src, out, one, two, three):
         run('save',[one],manualMeshes={one:verified},dest=str(failed))
         raise AssertionError('Manual edit bypassed budget')
     except ValueError as exc:
-        assert '上限' in str(exc) and not failed.exists(), exc
+        assert 'limit' in str(exc) and not failed.exists(), exc
     profile['params']['limit'] = budget
 
     first = run('save',[one,two],manualMeshes={one:verified},

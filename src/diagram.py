@@ -15,7 +15,7 @@ roles={'outer':'#126597','rim':'#D77D22','inner':'#007E6D','axis':'#007E6D','gui
 @lru_cache(maxsize=32)
 def font(size,bold=False):
     folder=Path(os.environ.get('WINDIR',r'C:\Windows'))/'Fonts'
-    for name in (('msyhbd.ttc' if bold else 'msyh.ttc'),'simhei.ttf','simsun.ttc','arial.ttf'):
+    for name in (('msyhbd.ttc' if bold else 'msyh.ttc'),'simhei.ttf','simsun.ttc','segoeuib.ttf' if bold else 'segoeui.ttf','arial.ttf'):
         try:return ImageFont.truetype(str(folder/name),size)
         except OSError:pass
     return ImageFont.load_default()
@@ -70,14 +70,14 @@ def legend(draw,right,y,sz,tags,stroke):
     # The same rim marker denotes a central spine only on stroke meshes.
     keys=set(tags)
     if 'axis' in keys:keys.add('inner')
-    entries=[('外排','outer'),('共用中轴' if stroke else '填色内侧','rim'),
-             ('内排或支撑','inner'),('色界','guide')]
+    entries=[('Outer','outer'),('Spine' if stroke else 'Inset','rim'),
+             ('Support','inner'),('Detail','guide')]
     entries=[(label,key) for label,key in entries if key in keys]
-    x=right-sum(int((len(label)+2.6)*sz) for label,key in entries)
+    x=right-sum(int((len(label)*.61+2.6)*sz) for label,key in entries)
     for label,key in entries:
         draw.rounded_rectangle((x,y+sz*.27,x+sz*1.07,y+sz*.54),radius=3,fill=roles[key])
         text(draw,x+sz*1.36,y,label,sz,False,muted)
-        x+=int((len(label)+2.6)*sz)
+        x+=int((len(label)*.61+2.6)*sz)
 
 def preview(im, item, before, after, stats, dest, masked=None):
     w=1040;gap=20;h=int(np.clip(w*im.height/max(im.width,1),650,1850))
@@ -91,13 +91,13 @@ def preview(im, item, before, after, stats, dest, masked=None):
     box=(*np.minimum([0,0],pts.min(0)), *np.maximum(im.size,pts.max(0)))
     space=max(1,.038*max(box[2]-box[0],box[3]-box[1]))
     box=tuple(np.array(box)+np.array([-1,-1,1,1])*space)
-    title=stats['type'] if manual else '织点试排'
-    for j,(label,m) in enumerate([('图层原画',None),('原网格  ·  '+str(len(before[0]))+' 点',before),
-                                  (title+'  ·  '+str(len(pts))+' 点',after)]):
+    title=stats['type'] if manual else 'Zhidian'
+    for j,(label,m) in enumerate([('Artwork',None),('Original  ·  '+str(len(before[0]))+' pts',before),
+                                  (title+'  ·  '+str(len(pts))+' pts',after)]):
         x=gap+j*(w+gap)
         text(draw,x,92,label,37,True,emphasis if j==2 else dark)
         picture=masked if j==2 and masked is not None else im
         page.paste(cell(picture,box,(w,h),m,radius=2.0 if m is not None and len(m[0])>400 else 2.5,scaleup=2),(x,150))
-    guides='' if manual else f"    ·    色界引导边 {stats['guides']} 条"
-    text(draw,gap,H-60,f"{stats['type']}    ·    {stats['faces']} 面    ·    最小角低于 10° 的面 {stats['thin']} 个{guides}    ·    空面 {stats['empty']} 个    ·    漏覆盖像素中心 {stats['lost']} 个",34,False,muted)
+    guides='' if manual else f"    ·    Detail edges {stats['guides']}  "
+    text(draw,gap,H-60,f"{stats['type']}    ·    {stats['faces']} faces    ·    Angles below 10°   {stats['thin']}  {guides}    ·    Empty {stats['empty']}      ·    Uncovered pixels {stats['lost']}  ",34,False,muted)
     page.save(dest,compress_level=2)

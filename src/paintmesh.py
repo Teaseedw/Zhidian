@@ -981,7 +981,7 @@ def _contour_graph(rgba, step, rows, kind, detail, *, edge_spacing=1.,
     lab,n=nd.label(support,np.ones((3,3),bool))
     objects=nd.find_objects(lab)
     if not objects:
-        raise ValueError('图层全部透明')
+        raise ValueError('Transparent layer')
     if max(max(s.stop-s.start for s in box) for box in objects)<=12:
         for j,box in enumerate(objects):
             _tiny(g,lab[box]==j+1,box,rows)
@@ -1168,7 +1168,7 @@ def _contour_graph(rgba, step, rows, kind, detail, *, edge_spacing=1.,
                 g.line(q,role)
     if rows==2 and not thread:_merge_close_banks(g,a,pitch)
     if not g.points:
-        raise ValueError('未能提取轮廓')
+        raise ValueError('Cannot trace contour')
     # Add true interior supports to micro-islands and detached pigment.
     # A few faint pixels beside a larger component already share its
     # outside loop. Do not put a vertex on each isolated pixel centre.
@@ -1404,7 +1404,7 @@ def _finish(g, a, pitch=6., *, retry_contour=False):
         g.point(p)
     out=solve(True)
     if not isinstance(out,tuple):
-        raise ValueError('所选参数会漏掉图层像素，已取消')
+        raise ValueError('Incomplete coverage. Cancelled.')
     return out
 
 
@@ -1549,7 +1549,7 @@ def generate(image, path, rows=3, density=1.0, detail=1.0, category='auto', *,
              fill_blank=True, edge_density=None, span=None):
     """Build protected rows and a constrained Delaunay interior from one RGBA image."""
     if rows not in (2,3):
-        raise ValueError('护边排数应为 2 或 3')
+        raise ValueError('Edge rows must be  2  or  3')
     density=float(np.clip(density,.008,5.5))
     detail=float(np.clip(detail,.01,5.))
     rgba=np.asarray(image.convert('RGBA'))

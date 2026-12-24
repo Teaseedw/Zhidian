@@ -96,9 +96,9 @@ def _triangulate(points,edges,alpha,rec,*,cut=False,rescue=False):
     data=dict(vertices=np.ascontiguousarray(points,float))
     if edges is not None and len(edges):data['segments']=np.ascontiguousarray(edges,np.int32)
     result=triangle.triangulate(data,'pQ' if cut else ('pcQ' if 'segments' in data else 'Q'))
-    if 'triangles' not in result:raise ValueError('未生成有效连接')
+    if 'triangles' not in result:raise ValueError('No valid connections')
     q,t=result['vertices'],result['triangles']
-    if len(q)!=len(points):raise ValueError('边界存在交叉')
+    if len(q)!=len(points):raise ValueError('Crossed boundary')
     if rescue:_rescue_rim(q,t,alpha)
     rim,degree=weave.edgelist(t)
     rim=rim[degree==1]
@@ -213,7 +213,7 @@ def _skin(project,lookup,plan,k,im,opts,canvas):
     shared=_face_band(q,np.asarray(t),alpha,rec,opts['profile']['params']['fillBlank'])
     if shared is not None:
         out,stats=shared
-        stats.update(category='skin',type='脸皮 · 沿用脸线',outlineId=ref)
+        stats.update(category='skin',type='Flat skin · Match face line',outlineId=ref)
         return out,stats
     # Do not revive a serrated closed band by removing individual faces.
     if _two_loops(t) is not None:
@@ -235,7 +235,7 @@ def _skin(project,lookup,plan,k,im,opts,canvas):
         try:
             out,stats=_triangulate(pts,links,alpha,rec,rescue=True)
             if len(out[0])!=len(pts):continue
-            stats.update(category='skin',type='脸皮 · 沿用脸线',outlineId=ref,
+            stats.update(category='skin',type='Flat skin · Match face line',outlineId=ref,
                          sharedPoints=int(np.sum(cKDTree(out[0]).query(q)[0]<.001)))
             return out,stats
         except ValueError:
@@ -246,18 +246,18 @@ def check_glued(q,t,alpha,affine,source):
     """Allow only the identical, pre-existing transparent faces of a bound layer."""
     q=weave.rounded(q,affine)
     if len(q)>32767 or np.min(weave.orient(q,t))<1.e-6 or len(np.unique(t))!=len(q):
-        raise ValueError('胶水网格存在无效三角形')
+        raise ValueError('Invalid glue face')
     edges,degree=weave.edgelist(t)
-    if degree.max()>2:raise ValueError('胶水网格存在重叠边')
+    if degree.max()>2:raise ValueError('Overlapping glue edges')
     cov,peak=weave.raster(q,t,alpha)
-    if np.any((cov==0)&(alpha>0)):raise ValueError('胶水网格未覆盖所有可见像素')
+    if np.any((cov==0)&(alpha>0)):raise ValueError('Glue mesh has gaps')
     if np.any(peak==0):
         old,faces=source
         old=weave.rounded(old,affine)
         def key(face):return tuple(sorted(map(tuple,face)))
         original={key(face) for face in old[faces]}
         if any(key(face) not in original for face in q[t[peak==0]]):
-            raise ValueError('胶水网格出现新的空面')
+            raise ValueError('New empty glue faces')
     rim=edges[degree==1]
     stats=weave.summary(q,t)
     stats.update(lost=0,empty=int(np.sum(peak==0)),guides=0)
@@ -297,7 +297,7 @@ def _glue(project,k,im,base,stats):
     old,t=project.original(k)
     pins=rec['gluePins']
     if any(type(j)!=int or not 0<=j<len(old) for j in pins) or len(set(pins))!=len(pins):
-        raise ValueError('胶水顶点编号无效')
+        raise ValueError('Invalid glue index')
     keep=old[pins]
     alpha=np.asarray(im.getchannel('A'))
     # Fully glued layers keep their rim. Re-triangulate the original points
@@ -322,15 +322,15 @@ def _glue(project,k,im,base,stats):
             out,quality=_triangulate(points,edges,alpha,rec,cut=edges is not None)
             if np.max(cKDTree(out[0]).query(keep)[0])>.001:continue
             stats.update(quality,gluePoints=len(pins))
-            stats['type']+=' · 保留胶水连接点'
+            stats['type']+=' · Keep glue anchors'
             return out,stats
         except ValueError:
             continue
     out,quality=_subdivide(old,t,extra,alpha,rec)
     if len(out[0])==len(old):
-        raise ValueError('胶水已占用全部可布位置，请提高密度或在编辑器中调整连接点')
+        raise ValueError('Glue occupies all sites. Increase density or move anchors.')
     stats.update(quality,gluePoints=len(pins))
-    stats['type']+=' · 保留胶水连接点'
+    stats['type']+=' · Keep glue anchors'
     return out,stats
 
 
@@ -345,5 +345,5 @@ def generate(project,lookup,plan,k,im,opts,canvas,pending_pairs=None):
         if not rec.get('cutout'):return _glue(project,k,im,mesh,stats)
         # Clipped layers already constrained the rim and pins in one pass.
         stats.update(gluePoints=len(rec['gluePins']))
-        stats['type']+=' · 保留胶水连接点'
+        stats['type']+=' · Keep glue anchors'
     return mesh,stats

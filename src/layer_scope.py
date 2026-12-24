@@ -141,7 +141,7 @@ def refine(image, source, generated, affine, pins):
     try:
         return weave.refine_cutout(image, source, generated, affine, pins)
     except ValueError as error:
-        if '裁切边界或胶水点发生变化' not in str(error):
+        if 'Crop or glue changed' not in str(error):
             raise
         old, faces = source
         # Insert ordinary candidates into the old triangles. The existing
@@ -163,16 +163,16 @@ def force_split(image, source, affine):
         faces = faces[:, [0, 2, 1]]
         area = -area
     if np.any(area < 1.e-6):
-        raise ValueError('原网格存在翻面或退化，不能强行布点')
+        raise ValueError('Cannot force mesh on flipped or degenerate faces')
     alpha = np.asarray(image.getchannel('A'))
     covered, peak = weave.raster(old, faces, alpha)
     if np.any((covered == 0) & (alpha > 0)):
-        raise ValueError('原网格未覆盖可见像素，不能安全加点')
+        raise ValueError('The original mesh does not cover all visible pixels')
     # Prefer large painted faces. Avoid repeated densification of tiny faces.
     candidates = np.flatnonzero((peak > 0) & (area >= 6.))
     limit = min(512, 32767 - len(old))
     if not len(candidates) or limit <= 0:
-        raise ValueError('没有可安全细分的可见三角形，保留原网格')
+        raise ValueError('No visible triangles can be split safely. Original mesh retained.')
     ids = candidates[np.argsort(-area[candidates], kind='stable')[:limit]]
     chosen = faces[ids]
     points = np.vstack([old, old[chosen].mean(axis=1)])
@@ -180,7 +180,7 @@ def force_split(image, source, affine):
     children = [np.column_stack((chosen[:, i], chosen[:, (i+1)%3], new)) for i in range(3)]
     triangles = np.vstack([np.delete(faces, ids, axis=0), *children])
     if np.min(weave.orient(weave.rounded(points, affine), triangles)) < 1.e-6:
-        raise ValueError('工程精度不足以细分原网格')
+        raise ValueError('Insufficient precision to subdivide the original mesh')
     return points, triangles, chosen
 
 def identify(image, path, affine, canvas):
@@ -217,10 +217,10 @@ def outline(image, rec, options, cfg, canvas, *, fixed_edge=False):
     """Trace the outside silhouette, optionally with one inset guard row."""
     import triangle
     if rec.get('gluePins'):
-        raise ValueError('仅外轮廓无法保证胶水连接点，请关闭此选项后重试')
+        raise ValueError('Turn off Outline only to preserve glue anchors')
     alpha = np.asarray(image.getchannel('A'))
     if not alpha.any():
-        raise ValueError('该图层全透明')
+        raise ValueError('Transparent layer')
     silhouette = ndi.binary_fill_holes(alpha != 0)
     # The size correction must not change when a hole opens inside the same rim.
     shape = Image.new('LA', image.size)
@@ -247,7 +247,7 @@ def outline(image, rec, options, cfg, canvas, *, fixed_edge=False):
             delta = np.roll(ring, -1, axis=0) - ring
             counts = np.maximum(1, np.rint(np.linalg.norm(delta, axis=1)/pitch).astype(int))
             if offset + counts.sum() > 32767:
-                raise ValueError('外轮廓点过多，请调低密度')
+                raise ValueError('Too many outline vertices. Lower the density.')
             q = np.vstack([a + d * (np.arange(n)[:, None]/n)
                            for a, d, n in zip(ring, delta, counts)])
             ids = np.arange(len(q), dtype=np.int32)
@@ -277,13 +277,13 @@ def outline(image, rec, options, cfg, canvas, *, fixed_edge=False):
                                               uv_map=(rec['matrix'], rec['shift']))
                 edges, degree = weave.edgelist(mesh[1])
                 if cfg['outlineOnly']==1 and len(np.unique(edges[degree == 1])) != len(mesh[0]):
-                    raise ValueError('外轮廓出现内部点')
-                suffix = ' · 双层护边' if cfg['outlineOnly']==2 else ''
-                stats.update(category=kind, type=profiles.CATEGORIES[kind]+' · 仅外轮廓'+suffix)
+                    raise ValueError('Unexpected interior vertices in outline mode')
+                suffix = ' · Double row' if cfg['outlineOnly']==2 else ''
+                stats.update(category=kind, type=profiles.CATEGORIES[kind]+' · Outline only'+suffix)
                 return mesh, stats
             except ValueError as exc:
                 last = exc
-    raise ValueError(f'无法仅沿外轮廓布点：{last or "轮廓交叉"}')
+    raise ValueError(f'Outline only failed. {last or "intersecting contours"}')
 
 
 def generate(project, lookup, plan, key, image, options, canvas, pending_pairs=None):
@@ -319,6 +319,6 @@ def generate(project, lookup, plan, key, image, options, canvas, pending_pairs=N
             mesh, stats = linked_mesh.generate(project, lookup, {}, key, image,
                                                dict(options, profile=plain), canvas)
         except (ValueError, ArithmeticError) as retry:
-            raise ValueError(f'{original}。普通布点也未通过校验：{retry}') from retry
-        stats.update(symmetryFallback=True, type=stats['type']+' · 已转普通布点')
+            raise ValueError(f'{original}. Regular meshing also failed validation. {retry}') from retry
+        stats.update(symmetryFallback=True, type=stats['type']+' · Regular mesh fallback')
         return mesh, stats

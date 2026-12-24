@@ -41,7 +41,7 @@ internal sealed record Setting(string Key,string Label,string Type,decimal Min,d
 {
     [JsonIgnore] public bool IsChoice=>Key is "outlineOnly" or "symmetryMode" or "fillBlank";
     [JsonIgnore] public string Range=>$"{Min:0.####}～{Max:0.####}";
-    [JsonIgnore] public string Hint=>$"{Label}　{Range} {Unit}　默认 {Default}\r\n{Description}";
+    [JsonIgnore] public string Hint=>$"{Label}  {Range} {Unit}  Default {Default}  {Description}";
     public bool Active(decimal mode)=>mode==0 || Key switch {
         "contactOffset"=>mode==2,
         "rows" or "innerDistance" or "edgeGap" or "smoothing" or "symmetryMode" or "detail"
@@ -49,23 +49,23 @@ internal sealed record Setting(string Key,string Label,string Type,decimal Min,d
           or "strokeSpacing" or "strokeMargin"=>false, _=>true
     };
     public string Caption(bool two)=>Key switch {
-        "contactOffset"=>two?"内排离线稿":"中排离线稿",
-        "outerDistance"=>two?"外排离线稿":"外排离中排",
-        "innerDistance"=>"内排离中排",
+        "contactOffset"=>two?"Inner inset":"Middle inset",
+        "outerDistance"=>two?"Outer margin":"Outer gap",
+        "innerDistance"=>"Inner gap",
         _=>Label
     };
     public string Explain(bool two)=>Key switch {
-        "contactOffset"=>two?"内排从线稿内边往里移多少。0 贴着线稿。":"中排从线稿内边往里移多少。0 贴着线稿。",
-        "outerDistance"=>two?"从线稿外边到最外排的距离。0 自动。":"从中排到最外排的距离。0 自动。",
-        "innerDistance"=>two?"选三排后可调。":"从中排到最内排的距离。0 自动。",
+        "contactOffset"=>two?"From inside the outline to inner row. 0 hugs the line.":"From inside the outline to middle row. 0 hugs the line.",
+        "outerDistance"=>two?"From outline to outer row. 0 = auto.":"Middle to outer row. 0 = auto.",
+        "innerDistance"=>two?"Requires 3 rows.":"Middle to inner row. 0 = auto.",
         _=>Description
     };
     public ComboBox Selector(NumericUpDown value,ToolTip tips)
     {
         var selector=new FocusChoice{DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName=Label};
-        if(Key=="fillBlank")selector.Items.AddRange(["关闭","开启"]);
-        else if(Key=="outlineOnly")selector.Items.AddRange(["关闭","单层护边","双层护边"]);
-        else selector.Items.AddRange(["自动识别","强制左右","强制上下","强制双轴","关闭对称"]);
+        if(Key=="fillBlank")selector.Items.AddRange(["Off","On"]);
+        else if(Key=="outlineOnly")selector.Items.AddRange(["Off","Single row","Double row"]);
+        else selector.Items.AddRange(["Auto","Left / right","Top / bottom","Both axes","Off"]);
         selector.SelectedIndex=(int)value.Value;
         selector.Enabled=value.Enabled;
         selector.SelectedIndexChanged+=(_,_)=>{if(selector.SelectedIndex>=0)value.Value=selector.SelectedIndex;};
@@ -91,13 +91,13 @@ internal sealed record Setting(string Key,string Label,string Type,decimal Min,d
 internal sealed class Profile
 {
     public int Version { get; init; }=1;
-    public string Name { get; set; }="默认";
+    public string Name { get; set; }="Default";
     public Dictionary<string,decimal> Params { get; init; }=new();
     public Dictionary<string,Dictionary<string,decimal>> Overrides { get; init; }=new();
     public string? CaseLibrary { get; set; }
     [JsonIgnore] public static readonly Dictionary<string,string> Categories = new() {
-        {"normal","普通图层"},{"face","面部细节"},{"hair","头发"},{"body","身体 / 衣物"},
-        {"skin","纯色皮肤"},{"jewel","珠宝饰品"},{"stroke","细线 / 绳带"},{"longHair","长发"},{"eyelash","睫毛"}
+        {"normal","General"},{"face","Face detail"},{"hair","Hair"},{"body","Body / clothes"},
+        {"skin","Flat skin"},{"jewel","Accessories"},{"stroke","Thin lines"},{"longHair","Long hair"},{"eyelash","Eyelashes"}
     };
     public static string Folder => Path.Combine(AppContext.BaseDirectory,"profiles");
     public static Setting[] Definitions { get; private set; }=[];
@@ -107,12 +107,12 @@ internal sealed class Profile
     public static void Initialize()
     {
         var path=Path.Combine(Folder,"parameters.json");
-        if(!File.Exists(path)) throw new InvalidDataException("未找到 profiles 文件夹。请完整解压织点安装包。");
+        if(!File.Exists(path)) throw new InvalidDataException("Missing profiles folder. Extract the entire ZIP.");
         Definitions=JsonSerializer.Deserialize<Setting[]>(File.ReadAllText(path),Format) ?? [];
         if(Definitions.Any(x=>x.Step<=0||x.Min>x.Default||x.Max<x.Default||x.AppliesTo==null) ||
            Definitions.Select(x=>x.Key).Distinct().Count()!=Definitions.Length ||
            !new[]{"outlineOnly","rows","density","detail","limit","minLayerSize","alphaThreshold","canvasAdapt","fillBlank","fillSpacing","symmetryMode","sizeContrast"}.All(key=>Definitions.Any(d=>d.Key==key)))
-            throw new InvalidDataException("参数定义不完整。请检查 profiles 文件夹。");
+            throw new InvalidDataException("Incomplete settings. Check the profiles folder.");
     }
     public static Setting ByKey(string key) => Definitions.First(x=>x.Key==key);
     public static Profile Factory() => new(){Params=Definitions.ToDictionary(d=>d.Key,d=>d.Default)};
@@ -161,7 +161,7 @@ internal sealed class Profile
 
     public static Profile Read(string path)
     {
-        if(new FileInfo(path).Length>1024*1024) throw new InvalidDataException("请选择小于 1 MB 的 JSON 配置。");
+        if(new FileInfo(path).Length>1024*1024) throw new InvalidDataException("Select a JSON file under 1 MB.");
         return Parse(File.ReadAllText(path));
     }
     internal string AsJson()=>JsonSerializer.Serialize(this,Format);
@@ -171,47 +171,47 @@ internal sealed class Profile
         var profile=Factory();
         Dictionary<string,JsonElement> Fields(JsonElement obj,string title)
         {
-            if(obj.ValueKind!=JsonValueKind.Object) throw new InvalidDataException($"{title} 应是一个对象。");
+            if(obj.ValueKind!=JsonValueKind.Object) throw new InvalidDataException($"{title} must be an object.");
             Dictionary<string,JsonElement> values=new();
             foreach(var prop in obj.EnumerateObject())
-                if(!values.TryAdd(prop.Name,prop.Value)) throw new InvalidDataException($"{title} 中有重复项 {prop.Name}。");
+                if(!values.TryAdd(prop.Name,prop.Value)) throw new InvalidDataException($"Duplicate {prop.Name} in {title}.");
             return values;
         }
         Dictionary<string,decimal> ReadValues(JsonElement element,string code)
         {
             Dictionary<string,decimal> result=new();
-            foreach(var (k,v) in Fields(element,"布点参数"))
+            foreach(var (k,v) in Fields(element,"Mesh settings"))
             {
-                var d=Definitions.FirstOrDefault(f=>f.Key==k)??throw new InvalidDataException($"无法识别参数 {k}。");
-                if(code!="" && (!d.Overridable||!d.AppliesTo.Contains(code))) throw new InvalidDataException($"「{d.Label}」不支持在 {Categories[code]} 中覆盖。");
+                var d=Definitions.FirstOrDefault(f=>f.Key==k)??throw new InvalidDataException($"Unknown parameter {k}.");
+                if(code!="" && (!d.Overridable||!d.AppliesTo.Contains(code))) throw new InvalidDataException($"{d.Label} cannot override {Categories[code]}.");
                 if(v.ValueKind!=JsonValueKind.Number || !v.TryGetDecimal(out var n) || n<d.Min || n>d.Max ||
-                    (d.Type=="integer"&&!v.TryGetInt32(out _))) throw new InvalidDataException($"「{d.Label}」需要 {d.Min} 到 {d.Max} 的{(d.Type=="integer"?"整数":"数值")}。");
+                    (d.Type=="integer"&&!v.TryGetInt32(out _))) throw new InvalidDataException($"{d.Label} requires {d.Min} to {d.Max} ({(d.Type=="integer"?"integer":"number")}).");
                 result[k]=n;
             }
             return result;
         }
-        var fields=Fields(doc.RootElement,"配置文件");
+        var fields=Fields(doc.RootElement,"Profile");
         foreach(var key in fields.Keys)
             if(key is not ("version" or "name" or "caseLibrary" or "params" or "overrides"))
-                throw new InvalidDataException($"配置中有未知字段 {key}。");
+                throw new InvalidDataException($"Unknown profile field {key}.");
         if(!fields.TryGetValue("version",out var v)||v.ValueKind!=JsonValueKind.Number||!v.TryGetInt32(out var ver)||ver!=1)
-            throw new InvalidDataException("请选择版本号为 1 的织点个人配置。");
+            throw new InvalidDataException("Choose a Zhidian v1 profile.");
         if(!fields.TryGetValue("name",out var label)||label.ValueKind!=JsonValueKind.String ||
             string.IsNullOrWhiteSpace(label.GetString()) || label.GetString()!.Length>80)
-            throw new InvalidDataException("配置名称应为 1 至 80 个字符。");
+            throw new InvalidDataException("Use 1–80 characters for the profile name.");
         profile.Name=label.GetString()!.Trim();
         if(fields.TryGetValue("caseLibrary",out var library))
         {
-            if(library.ValueKind!=JsonValueKind.String || library.GetString()!.Length>256) throw new InvalidDataException("案例库标识长度不能超过 256 个字符。");
+            if(library.ValueKind!=JsonValueKind.String || library.GetString()!.Length>256) throw new InvalidDataException("Library ID exceeds 256 characters.");
             profile.CaseLibrary=library.GetString();
         }
-        if(!fields.TryGetValue("params",out var settings)) throw new InvalidDataException("配置缺少 params 对象。");
+        if(!fields.TryGetValue("params",out var settings)) throw new InvalidDataException("Profile missing params object.");
         foreach(var (key,val) in ReadValues(settings,"")) profile.Params[key]=val;
         if(fields.TryGetValue("overrides",out var groups))
         {
-            foreach(var (k,g) in Fields(groups,"分类设置"))
+            foreach(var (k,g) in Fields(groups,"Categories"))
             {
-                if(!Categories.ContainsKey(k)) throw new InvalidDataException($"无法识别分类 {k}。");
+                if(!Categories.ContainsKey(k)) throw new InvalidDataException($"Unknown category {k}.");
                 var values=ReadValues(g,k);
                 if(values.Count>0) profile.Overrides[k]=values;
             }
@@ -224,10 +224,10 @@ internal sealed class Profile
     public void Write(string path)
     {
         if(!Path.GetExtension(path).Equals(".json",StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("配置文件请使用 .json 扩展名。");
+            throw new InvalidDataException("Use the .json extension.");
         if(new[]{"parameters.json","default.json","profile.schema.json","portrait.json","chazi.json"}.Any(name=>
                 StringComparer.OrdinalIgnoreCase.Equals(Path.GetFullPath(path),Path.Combine(Folder,name))))
-            throw new InvalidDataException("请选择新的文件名，保留内置配置。");
+            throw new InvalidDataException("Choose a new name to preserve the built-in profiles.");
         File.WriteAllText(path,AsJson(),new UTF8Encoding(false));
     }
 }
@@ -243,12 +243,12 @@ internal sealed class ProfileEditor : Form
     private readonly Panel scroll=new(){AutoScroll=true,BackColor=Color.White};
     private readonly ToolTip tips=new();
     private readonly List<(Setting d, CheckBox check, NumericUpDown value, Label key, Label unit, Label note)> fields=[];
-    private readonly Label title=Caption("统一设置用于未单独配置的图层。分类中可为某一项指定单独数值。",false);
-    private readonly ActionButton reset=new("重置本组");
-    private readonly ActionButton apply=new("应用设置",Tone.Primary){DialogResult=DialogResult.OK};
-    private readonly ActionButton cancel=new("取消"){DialogResult=DialogResult.Cancel};
-    private readonly Label categoryLabel=Caption("适用范围"),nameLabel=Caption("配置名称"),libraryLabel=Caption("案例库标识");
-    private readonly Label bottom=Caption("点击空白处后滚轮翻页。点击数字后，滚轮调值。",false);
+    private readonly Label title=Caption("Global values apply unless overridden by category or layer.",false);
+    private readonly ActionButton reset=new("Reset group");
+    private readonly ActionButton apply=new("Apply",Tone.Primary){DialogResult=DialogResult.OK};
+    private readonly ActionButton cancel=new("Cancel"){DialogResult=DialogResult.Cancel};
+    private readonly Label categoryLabel=Caption("Scope"),nameLabel=Caption("Name"),libraryLabel=Caption("Library ID");
+    private readonly Label bottom=Caption("Click empty space to scroll. Click a number to adjust it.",false);
     private bool refreshing;
     private string Code=>group.SelectedIndex<=0 ? "" : Profile.Categories.Keys.ElementAt(group.SelectedIndex-1);
     private static Label Caption(string s,bool bold=true) => new Label {
@@ -258,29 +258,29 @@ internal sealed class ProfileEditor : Form
     {
         Edited=src.Clone();
         WindowPlacement.Track(this,"parameters");
-        Text=defaults?"更改默认设置":"高级参数与分类配置";
+        Text=defaults?"Set defaults":"Advanced settings";
         if(defaults)
         {
-            apply.Text="保存默认";
-            bottom.Text="保存后立即应用，重启后仍有效。整模上限 -1 自动，0 不限。";
+            apply.Text="Save defaults";
+            bottom.Text="Applies immediately. Limit -1 = auto, 0 = unlimited.";
         }
         Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         AutoScaleMode=AutoScaleMode.None; DoubleBuffered=true;
         StartPosition=FormStartPosition.CenterParent; ShowInTaskbar=false;
         Font=Ui.Font(9f); BackColor=Ui.Mist;
         name.Text=src.Name; library.Text=src.CaseLibrary??"";
-        name.AccessibleName="配置名称"; library.AccessibleName="案例库标识";
-        library.PlaceholderText="可选，例如 artist-01";
-        tips.SetToolTip(library,"可选的案例库引用名。标识会随配置保存，不加载外部文件。");
-        group.Items.Add("全局设置");
+        name.AccessibleName="Profile name"; library.AccessibleName="Library ID";
+        library.PlaceholderText="Optional, e.g. artist-01";
+        tips.SetToolTip(library,"Optional label saved in the profile. No files loaded.");
+        group.Items.Add("Global");
         foreach(var item in Profile.Categories.Values) group.Items.Add(item);
-        group.AccessibleName="参数适用范围";
+        group.AccessibleName="Parameter scope";
         Controls.AddRange([nameLabel,name,libraryLabel,library,group,categoryLabel,title,reset,scroll,bottom,cancel,apply]);
         AcceptButton=apply; CancelButton=cancel;
         foreach(var d in Profile.Definitions)
         {
             var box=d.Numeric(Edited.Params[d.Key]);
-            var check=new CheckBox { AccessibleName="单独使用"+d.Label };
+            var check=new CheckBox { AccessibleName="Override"+d.Label };
             var key=Caption(d.Label);
             var unit=Caption(d.Unit,false);
             unit.Visible=!d.IsChoice;
@@ -299,8 +299,8 @@ internal sealed class ProfileEditor : Form
                 scroll.Controls.Add(selector);
             }
             var heading=d.Key switch {
-                "outlineOnly"=>"护边", "symmetryMode"=>"对称", "density"=>"密度与内部纹理",
-                "strokeSpacing"=>"细线和绳带", "limit"=>"整个工程", _=>null
+                "outlineOnly"=>"Edges", "symmetryMode"=>"Symmetry", "density"=>"Density and detail",
+                "strokeSpacing"=>"Thin lines and ribbons", "limit"=>"Project", _=>null
             };
             if(heading!=null)
             {
@@ -343,7 +343,7 @@ internal sealed class ProfileEditor : Form
             if(DialogResult!=DialogResult.OK)return;
             if(string.IsNullOrWhiteSpace(name.Text))
             {
-                MessageBox.Show(this,"请给这份个人配置命名。","配置名称",MessageBoxButtons.OK,MessageBoxIcon.Information);
+                MessageBox.Show(this,"Name your profile.","Profile name",MessageBoxButtons.OK,MessageBoxIcon.Information);
                 name.Focus();e.Cancel=true;return;
             }
             Edited.Name=name.Text.Trim();
@@ -391,18 +391,18 @@ internal sealed class ProfileEditor : Form
             bool active=supported && d.Active(guard) && !(d.Key=="innerDistance"&&two || d.Key=="fillSpacing"&&!fill);
             check.Enabled=active;
             box.Enabled=active&&(Code==""||check.Checked);
-            note.Text=!d.Active(guard)?"仅外轮廓下不使用此项。":!supported?"这类图层不用这个设置。":
-                d.Key=="fillSpacing"&&!fill?"已关闭空白处补点。":d.Explain(two);
+            note.Text=!d.Active(guard)?"Unavailable with Outline only.":!supported?"Unused for this layer type.":
+                d.Key=="fillSpacing"&&!fill?"Fill gaps is off.":d.Explain(two);
             box.AccessibleName=key.Text;
-            string hint=key.Text+"　"+d.Range+" "+d.Unit+"　默认 "+d.Default+"\r\n"+note.Text;
+            string hint=key.Text+"　"+d.Range+" "+d.Unit+"  Default "+d.Default+"\r\n"+note.Text;
             foreach(var c in new Control[]{key,box,note})tips.SetToolTip(c,hint);
         }
     }
     private void UpdateTitle()
     {
         var n=Edited.Overrides.GetValueOrDefault(Code)?.Count??0;
-        title.Text=Code=="" ? "全局密度调整时，分类密度按比例联动。各项可切换到分类单独调整。" :
-            $"已覆盖 {n} 项。勾选左侧方框后单独调整，其他项沿用全局值。";
+        title.Text=Code=="" ? "Category densities scale with global density. Select a category to override values." :
+            $"{n} overrides. Check a setting to override it. Others use global values.";
     }
     private void Populate()
     {
@@ -413,7 +413,7 @@ internal sealed class ProfileEditor : Form
             bool custom=Code!=""&&Edited.Overrides.TryGetValue(Code,out var g)&&g.ContainsKey(d.Key);
             if(custom)val=Edited.Overrides[Code][d.Key];
             check.Visible=Code!=""&&d.Overridable&&d.AppliesTo.Contains(Code);
-            note.Text=Code!=""&&!d.AppliesTo.Contains(Code)?"此分类不使用该参数。":d.Description;
+            note.Text=Code!=""&&!d.AppliesTo.Contains(Code)?"Not used for this category.":d.Description;
             check.Checked=custom;
             if(box is DensityBox)box.DecimalPlaces=decimal.Round(val,2)==val?2:4;
             box.Value=val;
@@ -452,8 +452,8 @@ internal sealed class ProfileEditor : Form
             key.SetBounds(D(40),y,D(116),row);
             box.SetBounds(D(156),y+(row-box.Height)/2,D(113),D(25));
             if(choices.TryGetValue(def.Key,out var choice))choice.SetBounds(D(156),y+(row-D(27))/2,D(132),D(27));
-            unit.SetBounds(D(276),y,D(26),row);
-            ranges[def.Key].SetBounds(D(303),y,D(109),row);
+            unit.SetBounds(D(275),y,D(39),row);
+            ranges[def.Key].SetBounds(D(317),y,D(95),row);
             note.SetBounds(D(419),y,width,row);
             y+=row;
         }

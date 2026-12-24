@@ -106,5 +106,5 @@ class SourceTests(unittest.TestCase):
         choices=sources[1][self.doc.refs["small"]]
         choices.add(ET.Element("another"))
         self.assertIs(_source_image(self.doc,sources,self.base,self.tex),raw)
-        with self.assertRaisesRegex(ValueError,"多张"):
+        with self.assertRaisesRegex(ValueError,"Ambiguous"):
             _source_image(self.doc,({},sources[1]),self.base,self.tex)

@@ -34,7 +34,7 @@ internal sealed class MeshRecovery:IDisposable
         if(!first)
         {
             lease.Dispose();
-            throw new IOException("另一个窗口正在为此工程自动暂存。");
+            throw new IOException("Another window is saving recovery data for this project.");
         }
     }
 
@@ -99,10 +99,10 @@ internal sealed class MeshRecovery:IDisposable
         using(var input=File.OpenRead(committed?target:pending))
             data=JsonSerializer.Deserialize<RecoverySnapshot>(input,Json);
         if(data==null||data.Version!=Version||data.Layers is not { Length:>0 })
-            throw new InvalidDataException("暂存文件格式无效或版本不兼容。");
+            throw new InvalidDataException("Invalid or incompatible recovery file.");
         if(!StringComparer.OrdinalIgnoreCase.Equals(Source,data.Source)||
             stamp.Length!=data.Length||stamp.Modified!=data.Modified)
-            throw new InvalidDataException("源工程自上次暂存后已发生变化。");
+            throw new InvalidDataException("The source changed since the last recovery save.");
         ValidateLayers(data.Layers);
         if(legacyFile!=null)return data;
         if(!committed)File.Move(temp,file);
@@ -116,7 +116,7 @@ internal sealed class MeshRecovery:IDisposable
         foreach(var layer in layers)
         {
             if(layer==null||string.IsNullOrEmpty(layer.Id)||!seen.Add(layer.Id)||!Valid(layer))
-                throw new InvalidDataException("暂存中的网格数据不完整。");
+                throw new InvalidDataException("Incomplete mesh recovery data.");
         }
     }
 

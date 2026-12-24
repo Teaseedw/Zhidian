@@ -1,0 +1,56 @@
+Zhidian v0.3.4    2026-12-24
+
+• Added automatic detection and manual selection for eyelashes, with separate settings.
+• Added three options for Outline only. Choose Off, Single row or Double row.
+• Set the edge row count and Alpha threshold for each layer type.
+• Click Global · Type to switch between global settings and the current layer type.
+• Use Layers → Mesh with defaults to mesh checked layers with saved defaults. Assign a shortcut in Settings → Shortcuts.
+• Use Layers → Symmetry for next run to choose symmetry for the next operation.
+• Retry failed layers with Force mesh to add vertices inside the original triangles.
+• Short lashes and tapered hair ends now bring both edges and the center line together at one vertex.
+• The default preset now uses two edge rows, texture weight 2.5 and color boundary sensitivity 0.8.
+• Default densities are 0.4 for hair, 0.3 for long hair and 0.7 for eyelashes.
+• Layer names take priority in automatic classification. Bows, ribbons and hair ties are classified as accessories.
+• Improved meshing around transparent holes and filtering of faint, isolated specks.
+• Fixed failures when cutout edges or glue points prevented remeshing layers that share a texture.
+• Fixed cases where Zhidian skipped the regular meshing fallback after symmetry failed.
+• Fixed accidental value changes while scrolling through settings.
+• The main window and the layer and advanced settings windows remember their positions.
+
+Zhidian v0.3.3    2026-12-23
+
+• Use ↑ and ↓ to browse layers while keeping selections and per-layer views.
+• Press Ctrl+M to edit a mesh in the main window.
+• Use B to lasso vertices and Shift to extend the selection.
+• Added confirmation before deleting multiple vertices.
+• Small mouse movements while clicking no longer move points.
+• Press P to draw connected vertices or L to connect existing ones.
+• Press X to remove an edge while keeping its endpoints.
+• Press S to toggle snapping or hold Shift to pause it.
+• Press M to change the mirror axis.
+• Press K to lock or unlock selected points.
+• Use Local density to change the number of vertices inside selected faces.
+• Reopen the original project to recover confirmed edits after a crash.
+• Improved layer switching and zooming on large meshes.
+
+Zhidian v0.3.2    2026-12-21
+
+Features
+• Remember global settings, layer type and category overrides on exit. Reset restores your saved defaults.
+
+Fixes
+• Fixed bunched vertices on hair curves at low density.
+• Staggered the two edge rows around tight bends.
+• Fixed jagged chin edges when matching face outlines to skin.
+• Added support near fine eyelash tips to avoid long edges.
+• Reduced edge spikes caused by stray faint pixels near ribbons.
+• Fixed missing supports in flat colors and thin bands when Fill gaps is on.
+
+Zhidian v0.3.1    2026-12-21
+
+Features
+• Rebind a remeshed layer to a supported single open deformation path while preserving its control points.
+
+Fixes
+• Improved the model overview for existing projects.
+• Improved connections and support near narrow tips.

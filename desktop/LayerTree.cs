@@ -70,7 +70,7 @@ internal sealed class LayerTree : Control
                  ControlStyles.Selectable | ControlStyles.StandardDoubleClick, true);
         BackColor = Color.White;
         AccessibleRole = AccessibleRole.Outline;
-        AccessibleName = "工程图层。单击单选，文件夹包含折叠子层。Ctrl 增减勾选，Shift 连选，Ctrl+Shift 追加范围。上下键切换预览图层，左右键折叠或展开文件夹，空格切换勾选，回车预览。";
+        AccessibleName = "Project layers. Click to select. Folders include hidden children. Ctrl toggles, Shift selects a range, Ctrl+Shift adds a range. Up and Down preview layers. Left and Right fold or expand folders. Space toggles. Enter previews.";
         TabStop = true;
         scroll.ValueChanged += (_,_) => { HoverNode(null); Invalidate(); };
         Controls.Add(scroll);
@@ -114,7 +114,7 @@ internal sealed class LayerTree : Control
                 string key = id.Length > 0 ? "id:"+id : parent.Key+"/"+names[i];
                 if (!directories.TryGetValue(key, out var group))
                 {
-                    var title = string.IsNullOrWhiteSpace(names[i]) ? "未命名分组" : names[i];
+                    var title = string.IsNullOrWhiteSpace(names[i]) ? "Untitled" : names[i];
                     group = new(parent,key,title);
                     directories.Add(key,group);
                     parent.Children.Add(group);
@@ -313,23 +313,23 @@ internal sealed class LayerTree : Control
         if (node==null) return;
         if (node.Layer is Layer it)
         {
-            string label=it.Safe ? (IsCustom(it) ? "单独设置" : "统一设置") : it.Reason;
+            string label=it.Safe ? (IsCustom(it) ? "Custom" : "Global") : it.Reason;
             var result=ResultLabel(it);
-            var details = new[] { it.Path, $"{it.Id}  ·  原网格 {it.Points:N0} 点  ·  {it.Keys} 个关键形",
+            var details = new[] { it.Path, $"{it.Id}  ·  {it.Points:N0} original pts  ·  {it.Keys} keyforms",
                 it.SymmetryHint,
-                it.PaintSize>=0?$"可见长边 {it.PaintSize} px":"",
-                it.PeakAlpha>=0?$"最高 Alpha {it.PeakAlpha}":"",
-                "单击单选  ·  Ctrl 增减  ·  Shift 连选  ·  Ctrl+Shift 追加",
-                label, IsManual(it) ? "已手动编辑网格，导出时优先使用手动结果" : "",
-                string.IsNullOrWhiteSpace(result) ? "" : "本次操作  "+result,
-                it.Visible ? "" : "原图层已隐藏", it.Clips.Length>0 ? $"使用 {it.Clips.Length} 个剪贴蒙版" : "" };
+                it.PaintSize>=0?$"Long side {it.PaintSize} px":"",
+                it.PeakAlpha>=0?$"Peak alpha {it.PeakAlpha}":"",
+                "Click to select  ·  Ctrl to toggle  ·  Shift for range  ·  Ctrl+Shift to add",
+                label, IsManual(it) ? "Manual edits take priority." : "",
+                string.IsNullOrWhiteSpace(result) ? "" : "Status   "+result,
+                it.Visible ? "" : "Hidden in source", it.Clips.Length>0 ? $"{it.Clips.Length} clipping masks" : "" };
             tip.SetToolTip(this,string.Join("\r\n",details.Where(s=>!string.IsNullOrWhiteSpace(s))));
         }
         else
         {
             var (picked,safe)=Count(node);
-            string scope=filtering ? "仅作用于当前筛选结果" : "包含所有子文件夹";
-            tip.SetToolTip(this,$"{node.Title}\r\n已选 {picked} / 可编辑 {safe}  ·  保护 {node.Members.Count-safe}\r\n{scope}。单击选中子层，Shift 连选包含折叠子层。箭头展开或收起。");
+            string scope=filtering ? "Filtered layers only" : "All subfolders";
+            tip.SetToolTip(this,$"{node.Title}\r\nSelected {picked} / editable {safe}  ·  Locked {node.Members.Count-safe}\r\n{scope}. Shift includes collapsed groups.");
         }
     }
     protected override void OnMouseMove(MouseEventArgs e)
@@ -510,7 +510,7 @@ internal sealed class LayerTree : Control
         g.FillPolygon(face,new Point[]{new(x+(open?D(3):0),mid-D(2)),new(x+D(open?18:15),mid-D(2)),
             new(x+D(15),mid+D(6)),new(x,mid+D(6))});
         x+=D(23);
-        string count=safe>0 ? $"{picked} / {safe}" : $"{node.Members.Count} 保护";
+        string count=safe>0 ? $"{picked} / {safe}" : $"{node.Members.Count} locked";
         int w=TextRenderer.MeasureText(g,count,small,Size.Empty,TextFormatFlags.NoPadding).Width+D(4);
         Ui.Draw(g,new Rectangle(x,r.Top,Math.Max(1,r.Width-x-D(15)-w),r.Height),node.Title,folder,Ui.Ink);
         Ui.Draw(g,new Rectangle(r.Right-D(10)-w,r.Top,w,r.Height),count,small,picked>0?Ui.Accent:Dim,TextFormatFlags.Right);
@@ -519,8 +519,8 @@ internal sealed class LayerTree : Control
     {
         int end=r.Right-D(9);
         bool pending=it.Default&&!IsCompleted(it)&&!IsManual(it);
-        var text=it.Glued ? "胶水" : !it.Safe ? (it.CanUnlock?"已保护":"只读") :
-            IsPrepared(it)?"待保存":IsSmall(it)?(IsFaint(it)?"低透明":"小图层"):pending&&!it.Unlocked ? "待布点" : "已布点";
+        var text=it.Glued ? "Glue" : !it.Safe ? (it.CanUnlock?"Locked":"Fixed") :
+            IsPrepared(it)?"Unsaved":IsSmall(it)?(IsFaint(it)?"Faint":"Small"):pending&&!it.Unlocked ? "Pending" : "Meshed";
         var color=!it.Safe ? Dim : pending ? Amber : Teal;
         var tint=!it.Safe ? Subtle : pending ? PendingFill : ReadyFill;
         int right=end;
@@ -535,8 +535,8 @@ internal sealed class LayerTree : Control
         }
         // Keep the original mesh state visible beside a pending manual edit.
         Badge(text,47,color,tint);
-        if(it.Safe && IsManual(it)) Badge("手动",34,ManualText,ManualFill);
-        else if(it.Unlocked) Badge("解锁",34,Teal,ReadyFill);
+        if(it.Safe && IsManual(it)) Badge("Edited",34,ManualText,ManualFill);
+        else if(it.Unlocked) Badge("Open",34,Teal,ReadyFill);
         Ui.Draw(g,new Rectangle(x,r.Y+D(2),Math.Max(1,right-x),D(22)),node.Title,body,
             !it.Safe ? Dim : active ? Color.Black : Ui.Ink);
         int y=r.Y+D(23);
@@ -548,23 +548,23 @@ internal sealed class LayerTree : Control
             Ui.Draw(g,new Rectangle(x,y,width,D(19)),s,small,c);
             x+=width+D(7);
         }
-        Detail($"{PointCount(it):N0} 点",Dim);
+        Detail($"{PointCount(it):N0} pts",Dim);
         if(it.Symmetric)
         {
             // Reserve room for per-layer settings and the last operation on narrow rows.
-            var mark=it.Paired?"镜像":"对称";
+            var mark=it.Paired?"Mirror":"Sym.";
             var label=x+WidthOf(it.SymmetryLabel)+D(88)<=end?it.SymmetryLabel:mark;
             if(x+WidthOf(label)<=end)Detail(label,it.Safe?Teal:Dim);
         }
         if (it.Safe)
         {
             bool custom=IsCustom(it);
-            if(!IsManual(it)) Detail(custom ? "单独" : "统一",custom ? Ui.Accent : Dim);
+            if(!IsManual(it)) Detail(custom ? "Local" : "Global",custom ? Ui.Accent : Dim);
             if (ResultLabel(it) is string result && result.Length>0)
-                Detail(result,result=="已跳过" ? Amber : result=="已预览" ? Ui.Accent : Teal);
+                Detail(result,result=="Skipped" ? Amber : result=="Preview" ? Ui.Accent : Teal);
         }
-        else Detail(it.MarkedForUnlock?"待解锁":it.CanUnlock?"双击解锁":"不可重布",Dim);
-        if (!it.Visible && x+WidthOf("隐藏")<=end) Detail("隐藏",Dim);
-        if (it.Clips.Length>0 && x+WidthOf("剪贴")<=end) Detail("剪贴",Dim);
+        else Detail(it.MarkedForUnlock?"Locked":it.CanUnlock?"2× unlock":"Fixed mesh",Dim);
+        if (!it.Visible && x+WidthOf("Hidden")<=end) Detail("Hidden",Dim);
+        if (it.Clips.Length>0 && x+WidthOf("Clip")<=end) Detail("Clip",Dim);
     }
 }

@@ -48,7 +48,7 @@ class ProfileControls(unittest.TestCase):
                 opts = dict(profile=profiles.normalize(self.base))
                 mesh, stats = symmetry.generate(self.project, {'A': {'path': '面部'}},
                                                 {}, 'A', self.img, opts)
-                self.assertEqual('强制' in stats['type'], mode < 4)
+                self.assertEqual('Forced' in stats['type'], mode < 4)
                 if mode == 4:
                     continue
                 q, t, *_ = mesh

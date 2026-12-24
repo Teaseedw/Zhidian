@@ -538,11 +538,11 @@ def candidates(alpha, rows, density, force=False, *, rgba=None, smoothing=1., st
                     if np.any(cross<.174*sides[:,1]*sides[:,2]):
                         deferred.append(paced)
                         continue
-                    yield paced,'细线与绳带'
-                for paced in deferred:yield paced,'细线与绳带'
-                yield _pointed(q,t,edges,tags,count,tips),'细线与绳带'
+                    yield paced,'Thin line'
+                for paced in deferred:yield paced,'Thin line'
+                yield _pointed(q,t,edges,tags,count,tips),'Thin line'
                 if len(tips)==2:
                     for tip in tips:
-                        yield _pointed(q,t,edges,tags,count,[tip]),'细线与绳带'
+                        yield _pointed(q,t,edges,tags,count,[tip]),'Thin line'
         if short:continue
-        yield (q,t,np.vstack(edges),np.array(tags)), ('闭合线稿' if loop else '细线与绳带')
+        yield (q,t,np.vstack(edges),np.array(tags)), ('Closed line' if loop else 'Thin line')

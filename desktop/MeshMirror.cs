@@ -44,7 +44,7 @@ internal sealed class MeshMirror
     public double[] Reflect(double[] p)=>Axis==0?[2*Center-p[0],p[1]]:[p[0],2*Center-p[1]];
     public int FindPartner(int i)=>pairs[i];
     public int Partner(int i)=>pairs[i]>=0?pairs[i]:
-        throw new InvalidOperationException("找不到镜像顶点，请调整对称轴或关闭镜像。");
+        throw new InvalidOperationException("No mirrored vertex. Adjust the axis or disable mirroring.");
     public MeshTools.Edge OtherEdge(MeshTools.Edge edge)=>new(Partner(edge.A),Partner(edge.B));
     public MeshTools.Edge? MatchingSplit(MeshGraph m,MeshTools.Edge? edge)
     {
@@ -108,7 +108,7 @@ internal static partial class MeshTools
             var p=m.Points[i];
             next[i]=[p[0]+(mirror.Axis==0?sign*dx:dx),p[1]+(mirror.Axis==1?sign*dy:dy)];
             if(sign!=0&&(p[mirror.Axis]-mirror.Center)*(next[i][mirror.Axis]-mirror.Center)<=0)
-                throw new InvalidOperationException("镜像点不能越过对称轴。");
+                throw new InvalidOperationException("Mirrored vertices cannot cross the axis.");
         }
         ApplyPositions(m,next);
     }
@@ -164,7 +164,7 @@ internal static partial class MeshTools
     internal static void EditEdge(MeshGraph m,MeshMirror? mirror,Edge edge,bool erase)
     {
         var other=mirror?.OtherEdge(edge)??edge;
-        if(!m.Lines.Contains(other))throw new InvalidOperationException("找不到对应的镜像边，请调整对称轴或关闭镜像。");
+        if(!m.Lines.Contains(other))throw new InvalidOperationException("No mirrored edge. Adjust the axis or disable mirroring.");
         if(erase)
         {
             RemoveEdge(m,edge);
@@ -174,6 +174,6 @@ internal static partial class MeshTools
         var first=Flip(m,edge);
         var second=other==edge?first:Flip(m,other);
         if(mirror!=null&&mirror.OtherEdge(first)!=second)
-            throw new InvalidOperationException("两侧的三角形不对称，无法同步换边。");
+            throw new InvalidOperationException("Cannot flip both edges on asymmetric triangles.");
     }
 }

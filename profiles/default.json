@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "name": "默认",
+  "name": "Basic",
   "params": {
     "rows": 3,
     "density": 0.5,

@@ -10,11 +10,11 @@ from paintmesh import _arc, _closed, _interp, edgelist
 def _faces(points, edges):
     # No Steiner points: an extra vertex at the cap would split the apex.
     if len(points) > 32767 or len(np.unique(points, axis=0)) != len(points):
-        raise ValueError('轮廓点重合或超出上限')
+        raise ValueError('Outline points overlap or exceed the limit')
     data = triangle.triangulate(dict(vertices=points, segments=np.asarray(edges, np.int32)), 'pQ')
     faces = data.get('triangles')
     if faces is None or len(data['vertices']) != len(points) or len(np.unique(faces)) != len(points):
-        raise ValueError('不能连接尖端')
+        raise ValueError('Cannot connect tip')
     return faces.astype(np.int32)
 
 
@@ -408,7 +408,7 @@ def double_guard(mesh,alpha,silhouette,affine,kind,cfg,pitch,scale,*,fixed_edge=
             samples = nd.gaussian_filter1d(samples,.42,axis=0,mode='wrap')
         rows.append(samples)
     if not rows:
-        raise ValueError('轮廓过窄，无法生成双层护边')
+        raise ValueError('Outline too narrow for two rows')
     points = np.vstack(rows)
     from scipy.spatial import cKDTree
     # Opposite sides of an inset merge on very thin strands.
@@ -422,7 +422,7 @@ def double_guard(mesh,alpha,silhouette,affine,kind,cfg,pitch,scale,*,fixed_edge=
     inside = nd.map_coordinates(distance,[points[:,1]+.5,points[:,0]+.5],order=1)
     rail = points[keep & (inside>.15)]
     if not len(rail):
-        raise ValueError('未找到可用的内排护边')
+        raise ValueError('No usable inner row')
     both = np.vstack([q,rail])
     faces = _faces(both,e)
     candidate,stats = weave.candidate((both,faces,e,k),alpha,affine)
@@ -430,5 +430,5 @@ def double_guard(mesh,alpha,silhouette,affine,kind,cfg,pitch,scale,*,fixed_edge=
         candidate,stats = hair(candidate,stats,alpha,affine,pitch,cfg['contactOffset'])
     edges,degree = edgelist(candidate[1])
     if len(np.unique(edges[degree==1]))==len(candidate[0]):
-        raise ValueError('护边未形成内排，请改用单层护边')
+        raise ValueError('No inner row formed. Try Single row.')
     return candidate,stats

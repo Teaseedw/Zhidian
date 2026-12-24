@@ -25,62 +25,62 @@ def original(source):
     if np.all(area < 0):
         t = t[:, [0, 2, 1]]
     elif not np.all(area > 0):
-        raise ValueError('原网格有翻面或退化面，请先生成自动网格')
+        raise ValueError('Invalid original faces. Generate a mesh first.')
     stats = weave.summary(q, t)
-    stats.update(type='原始网格', category='original')
+    stats.update(type='Original', category='original')
     return (q, t), stats
 
 
 def _unpack(data, size):
     if not isinstance(data, dict) or set(data)-{'alphaThreshold', 'segments', 'removedSegments'} != {'width', 'height', 'points', 'triangles'}:
-        raise ValueError('手工网格需要原图宽高、点坐标和三角形索引')
+        raise ValueError('Missing dimensions, positions or triangles')
     if (type(data['width']) is not int or type(data['height']) is not int or
             (data['width'], data['height']) != size):
-        raise ValueError('手工网格的尺寸与当前原图不符，请重新打开该层')
+        raise ValueError('Image size changed. Reopen the layer.')
     points, triangles = data['points'], data['triangles']
     if not isinstance(points, list) or not 3 <= len(points) <= 32767:
-        raise ValueError('单层网格需要 3 至 32767 个顶点')
+        raise ValueError('Requires  3  to  32767  vertices')
     if not isinstance(triangles, list) or (not triangles and 'segments' not in data):
-        raise ValueError('网格中至少需要一个三角形')
+        raise ValueError('At least one triangle required')
     if 'removedSegments' in data and 'segments' not in data:
-        raise ValueError('删边记录只适用于手动连线')
+        raise ValueError('Removed edges only apply to manual segments')
     if triangles and 'segments' in data:
-        raise ValueError('请单独提交手动连线或三角面')
+        raise ValueError('Submit segments and faces separately')
     # Outside guard rows intentionally have coordinates beyond the image.
     # Only reject values that cannot be represented by the rasterizer.
     bound = np.iinfo(np.int32).max - 1
     for i, p in enumerate(points):
         if (not isinstance(p, list) or len(p) != 2 or
                 any(type(x) not in (int, float) or abs(x) > bound or not math.isfinite(x) for x in p)):
-            raise ValueError(f'第 {i+1} 个顶点坐标无效')
+            raise ValueError(f'Item  {i+1}  has invalid coordinates')
     for i, t in enumerate(triangles):
         if (not isinstance(t, list) or len(t) != 3 or
                 any(type(v) is not int or not 0 <= v < len(points) for v in t)):
-            raise ValueError(f'第 {i+1} 个三角形的顶点索引无效')
+            raise ValueError(f'Item  {i+1}  has invalid indices')
     return np.asarray(points, dtype=float), np.asarray(triangles, dtype=np.int32)
 
 
 def _check_segments(points, lines):
     """Check the drawing before passing any constraints to Triangle."""
     if not isinstance(lines, list) or not lines:
-        raise ValueError('网格未闭合，请先连接顶点')
+        raise ValueError('Mesh is not closed. Connect the vertices.')
     degree = [0]*len(points)
     unique = set()
     boxes = []
     for edge in lines:
         if (not isinstance(edge, list) or len(edge) != 2 or
                 any(type(i) is not int or not 0 <= i < len(points) for i in edge)):
-            raise ValueError('手动连线的顶点索引无效')
+            raise ValueError('An edge has an invalid vertex index')
         i, j = sorted(edge)
         if i == j or (i, j) in unique:
-            raise ValueError('不能连接同一个点或重复连线')
+            raise ValueError('No duplicate edges or self-loops allowed')
         unique.add((i, j))
         degree[i] += 1
         degree[j] += 1
         (x, y), (u, v) = points[i], points[j]
         boxes.append((min(x,u), max(x,u), min(y,v), max(y,v), i, j))
     if min(degree) < 2:
-        raise ValueError('网格未闭合，每个顶点至少要连接两个不同的点')
+        raise ValueError('Mesh is not closed. Connect each vertex to at least two others.')
 
     def touches(i, a, b, box):
         if i in (box[4], box[5]):
@@ -104,7 +104,7 @@ def _check_segments(points, lines):
             if ((_area(a,b,c)*_area(a,b,d) < 0 and _area(c,d,a)*_area(c,d,b) < 0)
                     or touches(k,a,b,box) or touches(l,a,b,box)
                     or touches(i,c,d,old) or touches(j,c,d,old)):
-                raise ValueError('存在连线交叉、重叠或穿过其他顶点')
+                raise ValueError('Some edges cross, overlap or pass through another vertex')
         active.append(box)
     return unique
 
@@ -112,15 +112,15 @@ def _check_segments(points, lines):
 def _avoid_removed(points, faces, removed, required):
     """Flip an auto-generated diagonal if it would undo an explicit erasure."""
     if not isinstance(removed, list):
-        raise ValueError('删边记录无效')
+        raise ValueError('Removed edge record is invalid')
     forbidden = set()
     for edge in removed:
         if (not isinstance(edge, list) or len(edge) != 2 or edge[0] == edge[1] or
                 any(type(i) is not int or not 0 <= i < len(points) for i in edge)):
-            raise ValueError('删除的边索引无效')
+            raise ValueError('Removed edge index is invalid')
         forbidden.add(tuple(sorted(edge)))
     if forbidden & required:
-        raise ValueError('同一条边不能同时连接和删除')
+        raise ValueError('Cannot add and remove an edge simultaneously')
     if not forbidden:
         return
 
@@ -150,7 +150,7 @@ def _avoid_removed(points, faces, removed, required):
                 faces[[i,j]] = other
                 changed.update(ids)
         if not changed:
-            raise ValueError('自动补面需要使用已删除的边，请手动补一条替代连线或调整顶点')
+            raise ValueError('Triangulation requires a deleted edge. Draw an alternative edge or adjust vertices.')
 
 
 def _manual_faces(faces, neighbors, required, peaks):
@@ -159,7 +159,7 @@ def _manual_faces(faces, neighbors, required, peaks):
     if keep.all():
         return faces
     if not keep.any():
-        raise ValueError('闭合区域未覆盖原图，生成的三角面都是空面')
+        raise ValueError('Closed faces do not cover the artwork. All triangles are empty.')
 
     # A hole already has its entire outline represented by surrounding faces.
     # An external support needs at least one edge that would otherwise disappear.
@@ -193,14 +193,14 @@ def _triangulate(points, lines, image, removed):
     required = _check_segments(points.tolist(), lines)
     result = triangle.triangulate(dict(vertices=points, segments=np.asarray(lines, np.int32)), 'pnQ')
     if 'triangles' not in result or not np.array_equal(result['vertices'], points):
-        raise ValueError('连线无法形成有效的封闭区域，请检查网格')
+        raise ValueError('Check the mesh. Edges do not form a valid closed region.')
     faces = result['triangles']
     _, peaks = weave.raster(points, faces, np.asarray(image.getchannel('A')))
     faces = _manual_faces(faces, result['neighbors'], required, peaks)
     _avoid_removed(points, faces, removed, required)
     edges, _ = weave.edgelist(faces)
     if not required.issubset(map(tuple, edges)):
-        raise ValueError('有连线未闭合，请补线让每条边都参与围成面')
+        raise ValueError('Some edges are not closed. Connect them to form faces.')
     return faces
 
 
@@ -211,23 +211,23 @@ def validate(data, image, transform, *, check_crossings=True, glued_source=None)
     # Two vertices distinguishable in the editor may merge in the project.
     rounded = weave.rounded(q, transform)
     if not np.isfinite(rounded).all() or len(np.unique(rounded, axis=0)) != len(q):
-        raise ValueError('按工程精度换算后存在重合点或无效坐标，请拉开顶点')
+        raise ValueError('Coincident or invalid positions. Separate vertices.')
     if 'segments' in data:
         t = _triangulate(rounded, data['segments'], image, data.get('removedSegments', []))
     if len(np.unique(t)) != len(q):
-        raise ValueError('存在未与三角形连接的孤立点，请删除或连入网格')
+        raise ValueError('Connect or remove isolated vertices.')
     invalid = np.flatnonzero((weave.orient(q, t) <= 0) | (weave.orient(rounded, t) < 1e-6))
     if len(invalid):
-        raise ValueError(f'第 {invalid[0]+1} 个三角形已翻面或面积过小，请调整顶点')
+        raise ValueError(f'Item  {invalid[0]+1}  flipped or flattened. Adjust vertices.')
     directed = t[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2)
     if len(np.unique(directed, axis=0)) != len(directed):
-        raise ValueError('有重复三角形或连边两侧的三角形重叠')
+        raise ValueError('Duplicate or overlapping faces')
     if check_crossings:
         try:
             # Also detects a triangle contained in another one or a T-junction.
             _validate_intersections(rounded.tolist(), t.tolist())
         except ValueError as exc:
-            raise ValueError('存在连边交叉、三角形重叠或顶点落在未切开的边上') from exc
+            raise ValueError('Crossed edges or overlapping faces') from exc
     # Hand edits do not retain the generator's source edge roles.
     tags = (np.empty((0, 2), dtype=np.int32), np.empty(0, dtype='U1'))
     alpha = np.asarray(image.getchannel('A'))
@@ -236,7 +236,7 @@ def validate(data, image, transform, *, check_crossings=True, glued_source=None)
         mesh, stats = check_glued(q, t, alpha, transform, glued_source)
     else:
         mesh, stats = weave.check((q, t, *tags), alpha, transform)
-    stats.update(type='手工网格', category='manual')
+    stats.update(type='Manual mesh', category='manual')
     return mesh, stats
 
 def validate_carried(data,image,transform,original,**kwargs):

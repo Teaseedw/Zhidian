@@ -70,10 +70,10 @@ class ManualTest(unittest.TestCase):
             self.assertIn(alternate,edges)
             self.assertNotIn(tuple(sorted(erased)),edges)
             self.assertNotIn('removedSegments',manual.pack(mesh,self.im.size))
-        self.reject('替代连线',triangles=[],segments=outline,removedSegments=[[0,2],[1,3]])
-        self.reject('同时',triangles=[],segments=outline,removedSegments=[[1,0]])
-        self.reject('无效',triangles=[],segments=outline,removedSegments=[[0,9]])
-        self.reject('只适用于',removedSegments=[[0,1]])
+        self.reject('alternative edge',triangles=[],segments=outline,removedSegments=[[0,2],[1,3]])
+        self.reject('simultaneously',triangles=[],segments=outline,removedSegments=[[1,0]])
+        self.reject('invalid',triangles=[],segments=outline,removedSegments=[[0,9]])
+        self.reject('only apply',removedSegments=[[0,1]])
 
     def test_free_point_and_split_edge(self):
         data = dict(self.data, triangles=[], points=self.data['points']+[[12,6],[10,-1]],
@@ -85,15 +85,15 @@ class ManualTest(unittest.TestCase):
 
     def test_open_or_invalid_segments(self):
         outline = [[0,1],[1,2],[2,3],[3,0]]
-        self.reject('闭合',triangles=[],segments=outline[:-1])
-        self.reject('闭合',triangles=[],points=self.data['points']+[[5,5]],segments=outline)
-        self.reject('交叉',triangles=[],segments=outline+[[0,2],[1,3]])
-        self.reject('重叠',triangles=[],segments=outline+[[0,4],[4,2]],points=self.data['points']+[[10,-1]])
-        self.reject('穿过',triangles=[],segments=outline+[[0,2],[1,4],[3,4]],points=self.data['points']+[[10,5]])
+        self.reject('closed',triangles=[],segments=outline[:-1])
+        self.reject('closed',triangles=[],points=self.data['points']+[[5,5]],segments=outline)
+        self.reject('cross',triangles=[],segments=outline+[[0,2],[1,3]])
+        self.reject('overlap',triangles=[],segments=outline+[[0,4],[4,2]],points=self.data['points']+[[10,-1]])
+        self.reject('pass through',triangles=[],segments=outline+[[0,2],[1,4],[3,4]],points=self.data['points']+[[10,5]])
         for extra in ([[1,0]],[[1,1]],[[0,5]],[[False,1]],[[None,2]],[[1,2,3]]):
             with self.assertRaises(ValueError):
                 self.check(dict(self.data,triangles=[],segments=outline+extra))
-        self.reject('单独',segments=outline)
+        self.reject('separately',segments=outline)
 
     def test_disconnected_regions_and_transparent_hole(self):
         islands = Image.new('RGBA',(20,10))
@@ -106,7 +106,7 @@ class ManualTest(unittest.TestCase):
         self.assertEqual(len(mesh[1]),4)
         for face in mesh[1]:
             self.assertTrue(max(face)<4 or min(face)>=4)
-        with self.assertRaisesRegex(ValueError,'连线'):
+        with self.assertRaisesRegex(ValueError,'edge'):
             self.check(dict(data,segments=loops+[[1,4]]),islands)
         ring = self.im.copy()
         ring.paste((0,0,0,0),(5,3,15,7))
@@ -116,26 +116,26 @@ class ManualTest(unittest.TestCase):
         self.assertTrue(all(min(face)<4 for face in mesh[1]))
 
     def test_malformed(self):
-        self.reject('尺寸', width=19)
+        self.reject('size', width=19)
         for i in (True, -1, 2.2, 9, '2', None):
-            self.reject('索引', triangles=[[0,1,i],[2,3,0]])
+            self.reject('indices', triangles=[[0,1,i],[2,3,0]])
         for x in (True, None, '1', 10**500, float('nan'), float('inf')):
-            self.reject('顶点坐标', points=self.data['points']+[[x, 2]])
-        self.reject('翻面', triangles=[[2,1,0],[2,3,0]])
-        self.reject('重复', triangles=[[0,1,2],[2,3,0],[0,1,2]])
-        self.reject('孤立', points=self.data['points']+[[4, 3]])
-        self.reject('重合', points=self.data['points']+[[-1.00001,-1]])
+            self.reject('coordinates', points=self.data['points']+[[x, 2]])
+        self.reject('flipped', triangles=[[2,1,0],[2,3,0]])
+        self.reject('Duplicate', triangles=[[0,1,2],[2,3,0],[0,1,2]])
+        self.reject('isolated', points=self.data['points']+[[4, 3]])
+        self.reject('Coincident', points=self.data['points']+[[-1.00001,-1]])
 
     def test_crossing_contained_and_t_junction(self):
         outer=[[0,0],[20,0],[10,10]]
         for other in ([[0,9],[10,-2],[20,9]],
                       [[8,3],[12,3],[10,5]],
                       [[10,0],[9,-2],[11,-2]]):
-            self.reject('交叉', points=outer+other,triangles=[[0,1,2],[3,4,5]])
+            self.reject('Crossed', points=outer+other,triangles=[[0,1,2],[3,4,5]])
 
     def test_pixel_coverage(self):
-        self.reject('未覆盖', points=[[0,0],[19,0],[19,10],[0,10]])
-        with self.assertRaisesRegex(ValueError,'空面'):
+        self.reject('uncovered', points=[[0,0],[19,0],[19,10],[0,10]])
+        with self.assertRaisesRegex(ValueError,'empty faces'):
             self.check(image=Image.new('RGBA',self.im.size))
 
 

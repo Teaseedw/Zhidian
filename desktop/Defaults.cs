@@ -3,7 +3,7 @@ namespace PointStudio;
 internal sealed partial class Studio
 {
     private static string LocalFile(string name)=>Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Zhidian",name);
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Zhidian-EN",name);
     private static string DefaultFile=>LocalFile("desktop-defaults.json");
     private static string LastFile=>LocalFile("desktop-last.json");
     private sealed record LastSettings(string Category,string ProfileJson);
@@ -27,7 +27,7 @@ internal sealed partial class Studio
             catch(Exception ex)
             {
                 System.Diagnostics.Trace.WriteLine(ex);
-                Inform("上次的参数无法读取，已改用默认设置。");
+                Inform("Unable to load last settings. Defaults applied.");
             }
         }
         RestoreDefaults();
@@ -50,7 +50,7 @@ internal sealed partial class Studio
         }
         catch(Exception ex)
         {
-            MessageBox.Show("未能记住本次布点参数。\\r\\n"+ex.Message,"织点",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+            MessageBox.Show("Could not remember settings.\r\n"+ex.Message,"Zhidian",MessageBoxButtons.OK,MessageBoxIcon.Warning);
         }
         finally {try{File.Delete(temp);}catch(IOException){}catch(UnauthorizedAccessException){}}
     }
@@ -61,8 +61,8 @@ internal sealed partial class Studio
             try { UseProfile(Profile.Read(DefaultFile)); return; }
             catch(Exception ex)
             {
-                MessageBox.Show(this,"无法读取个人默认设置，将使用茶籽默认配置。\r\n"+ex.Message,
-                    "默认设置",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+                MessageBox.Show(this,"Unable to load your defaults. Using Chazi.\r\n"+ex.Message,
+                    "Defaults",MessageBoxButtons.OK,MessageBoxIcon.Warning);
             }
         }
         LoadPreset("chazi.json");
@@ -79,9 +79,9 @@ internal sealed partial class Studio
             var saved=Profile.Read(temp);
             File.Move(temp,DefaultFile,true);
             UseProfile(saved);
-            Inform("已保存默认设置。点击「重置」可恢复这组参数。下次启动将继续使用关闭前的设置。");
+            Inform("Defaults saved. Reset restores these settings. Zhidian also remembers your settings on exit.");
         }
-        catch(Exception ex){Fail("保存默认设置失败。"+ex.Message);}
+        catch(Exception ex){Fail("Could not save defaults."+ex.Message);}
         finally {try{File.Delete(temp);}catch(IOException){}catch(UnauthorizedAccessException){}}
     }
     private void FirstLaunch()
@@ -98,13 +98,13 @@ internal sealed partial class Studio
         catch(UnauthorizedAccessException){}
     }
     private void ShowIntroduction()=>MessageBox.Show(this,
-        "1　先看「配置 → 高级参数」里的参数说明。\r\n\r\n"+
-        "2　打开工程，选一层，点「预览当前层」检查疏密。\r\n\r\n"+
-        "3　满意后点「一键布点剩余」处理整模待布层，检查后再保存。\r\n\r\n"+
-        "本软件完全免费、开源。如果你是付费购买，则为非官方渠道，请注意甄别风险。\r\n"+
-        "作者　茶籽qnq（全平台同名）\r\n"+
-        "QQ群　566951963\r\n"+
-        "感谢开源　@水沝_淼\r\n"+
-        "参考项目　AutoPointStandalone",
-        "织点 · 快速入门",MessageBoxButtons.OK,MessageBoxIcon.Information);
+        "1   Read the tips under Settings → Advanced.\r\n\r\n"+
+        "2   Open a CMO3, select one layer and click Preview to check spacing.\r\n\r\n"+
+        "3   Click Mesh remaining, inspect the results, then save.\r\n\r\n"+
+        "Zhidian is free and open source. Paid copies come from unofficial sources.\r\n"+
+        "By Chazi (茶籽qnq)\r\n"+
+        "QQ group   566951963\r\n"+
+        "Thanks to @水沝_淼\r\n"+
+        "Inspired by AutoPointStandalone",
+        "Zhidian · Quick start",MessageBoxButtons.OK,MessageBoxIcon.Information);
 }

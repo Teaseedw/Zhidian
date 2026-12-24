@@ -22,7 +22,7 @@ def canvas_size(project):
     canvas=f(main,'canvas')
     W,H=(_number(doc,canvas,n) for n in ('pixelWidth','pixelHeight'))
     if min(W,H)<1:
-        raise ValueError('无法读取画布尺寸')
+        raise ValueError('Invalid canvas size')
     return W,H
 
 
@@ -232,14 +232,14 @@ class _ModelPreview:
         while True:
             guid=_attr(f(f(mesh,'super'),'targetDeformerGuid'),'uuid')
             if guid not in self.doc.by_guid:break
-            if guid in seen:raise ValueError('循环变形器')
+            if guid in seen:raise ValueError('Circular deformer')
             seen.add(guid)
             mesh=self.doc.by_guid[guid]
             k=self.form(mesh)
             opacity*=float(_text(f(f(k,'super'),'opacity')) or 1)
             if mesh.tag=='CWarpDeformerSource':
                 cols,rows=(_number(self.doc,mesh,n) for n in ('col','row'))
-                if min(cols,rows)<1:raise ValueError('变形器尺寸无效')
+                if min(cols,rows)<1:raise ValueError('Invalid deformer size')
                 if mesh not in self.grids:
                     self.grids[mesh]=_read(f(k,'positions')).reshape(rows+1,cols+1,2)
                 grid=self.grids[mesh]
@@ -257,9 +257,9 @@ class _ModelPreview:
                 signs=[-1 if k.get('isReflect'+v)=='true' else 1 for v in 'XY']
                 carry=(q*signs)@np.array([[c,s],[-s,c]])*float(k.get('scale'))
                 q=np.array([[float(k.get('originX')),float(k.get('originY'))]])
-            else:raise ValueError('未知变形器')
+            else:raise ValueError('Unknown deformer')
         if carry is not None:q=q+carry
-        if q.shape!=entry['xy'].shape or not np.isfinite(q).all() or abs(q).max()>1e7:raise ValueError('定位无效')
+        if q.shape!=entry['xy'].shape or not np.isfinite(q).all() or abs(q).max()>1e7:raise ValueError('Invalid position')
         return q,opacity
 
     def project(self,entry,im,q):
@@ -267,7 +267,7 @@ class _ModelPreview:
         q=q*self.scale
         lo=np.floor(q.min(0)).astype(int)
         w,h=np.maximum(1,np.ceil(q.max(0)).astype(int)-lo)
-        if max(w,h)>2*max(self.size) or w*h>6000000:raise ValueError('超出定位范围')
+        if max(w,h)>2*max(self.size) or w*h>6000000:raise ValueError('Position out of bounds')
         from scipy.ndimage import map_coordinates
         factor=min(1.,max(self.scale*1.5,w/im.width,h/im.height))
         thumb=im if factor==1. else im.resize((max(1,round(im.width*factor)),max(1,round(im.height*factor))),Image.Resampling.LANCZOS,reducing_gap=2)
@@ -375,11 +375,11 @@ def build_overview(project,folder,progress):
     locator=folder/'loc'
     locator.mkdir(exist_ok=True)
     length=len(project.items)
-    progress(0,length+2,'正在生成整幅立绘')
+    progress(0,length+2,'Rendering overview')
     merged=None
     active=_ModelPreview(project,dims,scale) if len(roots)!=1 or len(known)<length else None
     if roots and active is None:
-        note='原始图层合成预览'
+        note='Original composite'
         try:
             merged=_render(roots,project,dims,scale)
             if merged.getbbox() is None:merged=None
@@ -388,7 +388,7 @@ def build_overview(project,folder,progress):
     fallback=merged is None
     if fallback:
         merged=Image.new('RGBA',dims)
-        note='工程贴图位置示意'
+        note='Texture positions'
     unknown=0
     from symmetry import Scan
     mirror_scan=Scan()
@@ -405,7 +405,7 @@ def build_overview(project,folder,progress):
             base=project._doc.field(project._doc.field(entry['mesh'],'super'),'super')
             visible=_text(project._doc.field(base,'isVisible'))!='false'
         row.update(bounds=bounds,visible=visible,highlight='',original='',approximate=key not in known)
-        if i%40==0:progress(i+1,length+2,f'正在定位图层 {i+1}/{length}')
+        if i%40==0:progress(i+1,length+2,f'Locating layers {i+1}/{length}')
         try:
             im,data=project.image_with_data(key)
             row['paintSize']=paint_size(im)
@@ -431,9 +431,9 @@ def build_overview(project,folder,progress):
     if active:
         merged=active.render()
         unknown=active.missed
-        note='工程图层合成 · 默认姿态估算'
+        note='Layer composite · Estimated pose'
     mirror_scan.finish(project,folder)
-    if unknown:note+=f' · {unknown} 层为估算位置'
+    if unknown:note+=f' · {unknown}  estimated positions'
     output=folder/'figure.png'
     bg=Image.new('RGB',merged.size,'white')
     bg.paste(merged,mask=merged.getchannel('A'))
@@ -444,5 +444,5 @@ def build_overview(project,folder,progress):
     art=[round(r[0]*size[0]/bg.width),round(r[1]*size[1]/bg.height),
          round((r[2]-r[0])*size[0]/bg.width),round((r[3]-r[1])*size[1]/bg.height)]
     bg.save(output,compress_level=3)
-    progress(length+2,length+2,'整图定位完成')
+    progress(length+2,length+2,'Overview ready')
     return dict(overview=str(output),overviewNote=note,canvasWidth=size[0],canvasHeight=size[1],artBounds=art)

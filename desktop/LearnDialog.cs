@@ -4,43 +4,43 @@ internal sealed class LearnDialog:DeskDialog
 {
     private readonly Profile basis;
     private readonly ListBox references=new(){SelectionMode=SelectionMode.MultiExtended,IntegralHeight=false,
-        HorizontalScrollbar=true,BorderStyle=BorderStyle.FixedSingle,BackColor=Ui.Panel,AccessibleName="已添加的 CMO3 参考工程"};
+        HorizontalScrollbar=true,BorderStyle=BorderStyle.FixedSingle,BackColor=Ui.Panel,AccessibleName="Reference projects"};
     private readonly TextBox output=new(){Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,
         BorderStyle=BorderStyle.None,BackColor=Ui.Panel,ForeColor=Ui.Ink,Font=Ui.Font(9.5f)};
-    private readonly ActionButton add=new("添加工程…"),remove=new("移除"),run=new("开始学习",Tone.Dark),
-        save=new("另存配置…"),apply=new("应用到统一参数",Tone.Primary),close=new("关闭");
-    private readonly TextBox title=new(){Text="我的布点习惯",MaxLength=80,AccessibleName="配置名称"};
+    private readonly ActionButton add=new("Add files…"),remove=new("Remove"),run=new("Learn",Tone.Dark),
+        save=new("Save as…"),apply=new("Apply globally",Tone.Primary),close=new("Close");
+    private readonly TextBox title=new(){Text="My mesh style",MaxLength=80,AccessibleName="Profile name"};
     private readonly Label heading,progress;
     private readonly ProgressBar bar=new(){Maximum=1000};
     private CancellationTokenSource? job;
     private bool closeAfter;
     public Profile? Learned {get;private set;}
-    public LearnDialog(Profile basis):base("本地学习  ·  从已布点工程生成个人配置",760,575)
+    public LearnDialog(Profile basis):base("Learn a local profile from meshed projects",760,575)
     {
         this.basis=basis.Clone();
-        LabelAt("学习个人布点习惯",22,12,323,36,14,true,Ui.Deep);
-        LabelAt("仅在本机分析   /   原工程只读",465,16,273,29,9.5f,true,Ui.Teal).TextAlign=ContentAlignment.MiddleRight;
-        LabelAt("建议选同一位作者、不同角色的多个已布点 CMO3，尽量保留原始图层。只有一份也能试用。",23,53,714,29,9.5f);
-        LabelAt("程序会对照原画与已有网格，按类别估算点距和密度。默认四点、重复或不可用的样本会跳过。",23,79,715,25,9,false,Ui.Dim);
-        heading=LabelAt("参考工程",23,120,410,31,10,true);
+        LabelAt("Learn style",22,12,323,36,14,true,Ui.Deep);
+        LabelAt("Local analysis   /   Read-only sources",465,16,273,29,9.5f,true,Ui.Teal).TextAlign=ContentAlignment.MiddleRight;
+        LabelAt("Use several rigged CMO3 files by the same artist, ideally with different characters.",23,53,714,29,9.5f);
+        LabelAt("Zhidian compares art with existing meshes to estimate spacing by category. Simple quads provide little information.",23,79,715,25,9,false,Ui.Dim);
+        heading=LabelAt("References",23,120,410,31,10,true);
         Place(add,528,116,120,33);Place(remove,654,116,84,33);
         Place(references,23,155,714,102);
-        LabelAt("配置名称",23,267,81,32,9.5f,true);
+        LabelAt("Name",23,267,81,32,9.5f,true);
         Place(title,110,271,243,28);
-        LabelAt("以「"+basis.Name+"」为起点",368,266,232,34,9,false,Ui.Dim);
+        LabelAt("Start from "+basis.Name+" preset",368,266,232,34,9,false,Ui.Dim);
         Place(run,608,265,130,36);
         progress=LabelAt("",23,309,714,31,9.5f,true,Ui.Deep);
         Place(bar,23,343,714,6);
         var pad=Place(new Panel{BackColor=Ui.Panel},23,357,714,144);
         pad.Controls.Add(output);output.SetBounds(D(12),D(8),D(693),D(127));
-        LabelAt("分享 JSON 即可，无需附带原画和工程。",23,514,323,40,9,false,Ui.Dim);
+        LabelAt("Share just the JSON. No artwork or projects needed.",23,514,323,40,9,false,Ui.Dim);
         Place(close,351,514,89,37);Place(save,450,514,121,37);Place(apply,581,514,157,37);
         AllowDrop=true;
         DragEnter+=(_,e)=>e.Effect=job==null&&e.Data?.GetData(DataFormats.FileDrop) is string[] files&&files.Any(IsReference)
             ?DragDropEffects.Copy:DragDropEffects.None;
         DragDrop+=(_,e)=>{if(job==null&&e.Data?.GetData(DataFormats.FileDrop) is string[] files)AddFiles(files);};
         add.Click+=(_,_)=>{
-            using var dlg=new OpenFileDialog{Title="选择一份或多份已布点的工程",Filter="Cubism 工程 (*.cmo3)|*.cmo3",Multiselect=true,CheckFileExists=true};
+            using var dlg=new OpenFileDialog{Title="Choose meshed projects",Filter="Cubism project (*.cmo3)|*.cmo3",Multiselect=true,CheckFileExists=true};
             if(dlg.ShowDialog(this)==DialogResult.OK)AddFiles(dlg.FileNames);
         };
         remove.Click+=(_,_)=>{
@@ -70,9 +70,9 @@ internal sealed class LearnDialog:DeskDialog
     private void InvalidateStudy()
     {
         Learned=null;
-        heading.Text=$"参考工程   /   {references.Items.Count} 份";
-        progress.Text=references.Items.Count==0?"添加或拖入已布点的 CMO3 工程":"准备学习，可继续添加其他工程";
-        output.Text="学习后会在这里列出每类抽样数量与参数变化。\r\n\r\n未能可靠估算的参数会沿用当前统一配置。护边排数和整模上限保持不变。\r\n样本较少时，程序会减小调整幅度。";
+        heading.Text=$"Projects   /   {references.Items.Count}";
+        progress.Text=references.Items.Count==0?"Drop meshed CMO3 projects here":"Ready. Add more files or start learning.";
+        output.Text="Sample counts and parameter changes will appear here.";
         bar.Value=0;
         Buttons();
     }
@@ -82,7 +82,7 @@ internal sealed class LearnDialog:DeskDialog
         add.Enabled=title.Enabled=references.Enabled=idle;
         remove.Enabled=idle&&references.SelectedIndices.Count>0;
         run.Enabled=!idle||(named&&references.Items.Count>0);
-        run.Text=idle?"开始学习":"取消学习";
+        run.Text=idle?"Learn":"Stop";
         save.Enabled=apply.Enabled=idle&&named&&Learned!=null;
     }
     internal async Task Analyze(bool test=false)
@@ -93,8 +93,8 @@ internal sealed class LearnDialog:DeskDialog
         using var own=new CancellationTokenSource();
         job=own;
         InvalidateStudy();
-        progress.Text="正在读取工程…";
-        output.Text="对照样本时仍可取消。完成后可先查看结果，再选择另存或应用。";
+        progress.Text="Reading projects…";
+        output.Text="Cancel during analysis, or review the result before saving or applying it.";
         try
         {
             var reply=await Engine.Run(request,new Progress<Update>(u=>{
@@ -102,16 +102,16 @@ internal sealed class LearnDialog:DeskDialog
                 if(u.Total>0)bar.Value=(int)Math.Clamp(1000d*u.Done/u.Total,0,1000);
                 progress.Text=u.Message;
             }),own.Token);
-            Learned=reply.Profile??throw new InvalidDataException("未收到个人配置。");
+            Learned=reply.Profile??throw new InvalidDataException("Profile missing.");
             bar.Value=1000;
-            progress.Text=$"学习完成   /   {reply.Projects} 份工程    {reply.Samples} 个有效样本";
+            progress.Text=$"Done   /   {reply.Projects} projects, {reply.Samples} samples";
             output.Text=(reply.Summary??reply.Message??"").ReplaceLineEndings("\r\n");
             output.SelectionStart=0;
         }
-        catch(OperationCanceledException){InvalidateStudy();progress.Text="已取消，可重新开始。";}
+        catch(OperationCanceledException){InvalidateStudy();progress.Text="Cancelled. Ready to retry.";}
         catch(Exception ex)
         {
-            progress.Text="未生成配置";output.Text=ex.Message;
+            progress.Text="No profile created";output.Text=ex.Message;
             if(test)throw;
         }
         finally{job=null;Buttons();if(closeAfter)BeginInvoke(Close);}
@@ -120,10 +120,10 @@ internal sealed class LearnDialog:DeskDialog
     {
         if(Learned==null)return;
         var valid=new string(Learned.Name.Select(c=>Path.GetInvalidFileNameChars().Contains(c)?'_':c).ToArray());
-        using var dlg=new SaveFileDialog{Title="保存可分享的个人参数",FileName=valid+".json",Filter="织点个人配置 (*.json)|*.json",
+        using var dlg=new SaveFileDialog{Title="Save profile",FileName=valid+".json",Filter="Zhidian profile (*.json)|*.json",
             DefaultExt="json",AddExtension=true,OverwritePrompt=true};
         if(dlg.ShowDialog(this)!=DialogResult.OK)return;
-        try{Learned.Write(dlg.FileName);progress.Text="已保存   /   "+Path.GetFileName(dlg.FileName);}
-        catch(Exception e){MessageBox.Show(this,e.Message,"未能保存配置",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
+        try{Learned.Write(dlg.FileName);progress.Text="Saved   /   "+Path.GetFileName(dlg.FileName);}
+        catch(Exception e){MessageBox.Show(this,e.Message,"Could not save profile",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
     }
 }

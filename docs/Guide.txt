@@ -1,0 +1,25 @@
+Zhidian Beta v0.3.4   /   Windows x64
+
+1. Extract the complete ZIP to a writable folder and run Zhidian.exe. Keep the engine and profiles folders next to it.
+2. Open a saved Live2D Cubism .cmo3 project. Work on a copy. Use ↑ and ↓ in the layer list or preview to browse without changing checks. Press F5 to preview. Scroll to zoom, drag to pan, double-click the image to fit.
+3. Open Settings → Advanced. Start with one layer. Density changes overall spacing. Interior only affects points inside the outline. Texture weight follows light and shadow boundaries. Fill gaps adds support in plain areas. Turning it off keeps essential support points.
+4. Click a layer or folder to select it. Ctrl toggles layers, Shift extends a range. Use Mesh selected to regenerate the selection or Mesh remaining for untouched layers across the project. Neither saves the file. Edit mesh lets you add, move or delete points and flip diagonals.
+5. Review the result and vertex limit. Choose Save project → Save as for a separate file. Overwrite offers an optional backup. Open the result in Cubism and check deformations, especially at extreme parameter values.
+
+Mesh controls
+• In Auto mode, click Global · Type to edit the detected category. Eyelashes have separate density, edge rows and alpha settings. Settings → Advanced → Outline only can generate one or two rows without texture tracing. Canvas scaling starts at 0 (off).
+• Layers → Mesh with defaults uses your saved defaults. Layers → Symmetry for next run applies once. If regular meshing fails, Force mesh can add up to 512 points to the original triangles. Review thin and empty faces before saving.
+• Ctrl+M edits the mesh. B selects by lasso. P draws connected points. L joins existing points. X deletes edges. S toggles snapping. M changes mirroring. K locks or unlocks selected points. Local density changes the number of points inside selected faces.
+• Apply stages an edit. Save project writes the file. After an interruption, reopen the original file to recover confirmed changes if local recovery is available. Keep the Recovery folder private.
+
+Existing rigs
+Unlock only the layers you intend to rebuild. Keyform interpolation and glue anchors may change how a mesh deforms. Unsupported bindings keep the original mesh. Check masks in the Navigator. Clipping is read-only.
+
+Profiles and controls
+Zhidian remembers global settings on exit. Settings → Set defaults defines what Reset restores. Settings → Shortcuts changes key bindings. Profile JSON files are portable. Original layer names are preserved.
+
+Offline processing. Zhidian is an independent tool by Chazi (@ChaziWorks).
+Source and issue tracker   https://github.com/Teaseedw/Zhidian
+
+Demo preset
+Use Settings → Import profile and choose Hair-study.json next to Zhidian.exe. Try one hair layer and preview it first. The included preset uses two edge rows, 0.18 density, 0.33 interior density and texture weight 3, with Fill gaps off. Its alpha threshold of 50 may omit faint details. Reset restores your defaults. Vertex count depends on the artwork.

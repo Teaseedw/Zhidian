@@ -52,7 +52,7 @@ internal sealed partial class MeshView
     private int ResultLeft=>(Columns-1)*PaneWidth;
     private int PaneWidth=>Math.Max(1,Width/Columns);
     private int CaptionHeight=>this.D(25);
-    private bool StackLegend=>Width<this.D(760)&&after?.Roles.Length>0;
+    private bool StackLegend=>Width<this.D(900)&&after?.Roles.Length>0;
     private int StatHeight=>this.D(StackLegend?46:25);
     private int PaneHeight=>Math.Max(1,Height-CaptionHeight-StatHeight);
     private float PreviewFit=>Math.Max(.0001f,Math.Min(Math.Max(1,PaneWidth-this.D(32))/frame.Width,
@@ -224,9 +224,9 @@ internal sealed partial class MeshView
     {
         string Label(int role)=>role switch
         {
-            1=>"外排",2=>overlay.RimIsAxis?"共用中轴":"填色内侧",3=>"内排或支撑",_=>"色界"
+            1=>"Outer",2=>overlay.RimIsAxis?"Center":"Fill",3=>"Support",_=>"Color edge"
         };
-        int EntryWidth(int role)=>this.D(34+14*Label(role).Length);
+        int EntryWidth(int role)=>this.D(28)+TextRenderer.MeasureText(Label(role),Font).Width;
         int total=overlay.Roles.Sum(EntryWidth);
         int left=StackLegend?(Width-total)/2:Width-total;
         int h=this.D(23);
@@ -281,10 +281,10 @@ internal sealed partial class MeshView
             g.Restore(state);
             var label=new Rectangle(left,0,width,top);
             g.FillRectangle(Brushes.White,label);
-            string title=column switch{0=>"原画",1=>"原网格",_=>"新网格"};
-            if(overlay!=null)title+=$"  {overlay.Data.Points.Length:N0} 点";
-            else if(column==1)title+=" · 无";
-            else if(column==2)title+=layer?.Safe==true?" · 待预览":" · 已保护";
+            string title=column switch{0=>"Art",1=>"Original",_=>"New mesh"};
+            if(overlay!=null)title+=$"  {overlay.Data.Points.Length:N0} pts";
+            else if(column==1)title+=" · None";
+            else if(column==2)title+=layer?.Safe==true?" · Pending":" · Protected";
             Ui.Draw(g,label,title,Font,column==2?Ui.Teal:Ui.Ink,TextFormatFlags.HorizontalCenter);
             if(i>0)g.DrawLine(Pens.Gray,left,0,left,top+height);
         }
@@ -297,9 +297,9 @@ internal sealed partial class MeshView
         string text=$"{ImageWidth} × {ImageHeight} px";
         if(data!=null)
         {
-            string count=$"{data.Data.Points.Length:N0} 点";
+            string count=$"{data.Data.Points.Length:N0} pts";
             if(data==after&&before!=null)count=$"{before.Data.Points.Length:N0} → "+count;
-            text=$"{count}    {data.Edges.Length:N0} 边    {data.Data.Triangles.Length:N0} 面    细长面 {data.Thin.Count:N0}";
+            text=$"{count}    {data.Edges.Length:N0} edges    {data.Data.Triangles.Length:N0} faces    {data.Thin.Count:N0} thin";
             if(data.Data.AlphaThreshold>0)text+=$"    α > {data.Data.AlphaThreshold}";
         }
         Ui.Draw(g,info,text,Font,Ui.Dim,TextFormatFlags.HorizontalCenter);

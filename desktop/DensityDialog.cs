@@ -4,15 +4,15 @@ internal sealed class DensityDialog:Form
 {
     private readonly MeshSurface surface;
     private readonly TrackBar amount=new(){Minimum=-100,Maximum=100,TickFrequency=100,LargeChange=10,
-        AutoSize=false,AccessibleName="局部密度"};
+        AutoSize=false,AccessibleName="Local density"};
     private readonly Label help=new(){TextAlign=ContentAlignment.MiddleLeft,
-        Text="左键圈选完整网格面，Shift 追加，Ctrl 点选增减。滚轮缩放，右键平移。"};
+        Text="Lasso whole faces. Shift adds, Ctrl toggles. Scroll to zoom, right-drag to pan."};
     private readonly Label counts=new(){TextAlign=ContentAlignment.MiddleRight};
     private readonly Label state=new(){TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true};
-    private readonly ActionButton reset=new("恢复密度"),undo=new("撤销"),redo=new("重做"),fit=new("适配"),
-        cancel=new("取消"),apply=new("应用到本层",Tone.Primary);
-    private readonly Label less=new(){Text="减少",TextAlign=ContentAlignment.MiddleLeft},
-        more=new(){Text="增加",TextAlign=ContentAlignment.MiddleRight};
+    private readonly ActionButton reset=new("Reset density"),undo=new("Undo"),redo=new("Redo"),fit=new("Fit"),
+        cancel=new("Cancel"),apply=new("Apply to layer",Tone.Primary);
+    private readonly Label less=new(){Text="Fewer",TextAlign=ContentAlignment.MiddleLeft},
+        more=new(){Text="More",TextAlign=ContentAlignment.MiddleRight};
     private readonly System.Windows.Forms.Timer delay=new(){Interval=40};
     private bool updating,busy,adjusting;
     public MeshData? Result {get;private set;}
@@ -20,7 +20,7 @@ internal sealed class DensityDialog:Form
 
     public DensityDialog(Layer layer,MeshData mesh,Func<MeshData,Task<MeshData>> validate)
     {
-        Text="局部密度  /  "+layer.Display;
+        Text="Local density  /  "+layer.Display;
         StartPosition=FormStartPosition.CenterParent;
         ShowInTaskbar=false;
         AutoScaleMode=AutoScaleMode.None;
@@ -55,19 +55,19 @@ internal sealed class DensityDialog:Form
             Finish();
             if(busy||!Draft.HasChanges||surface.Dragging)return;
             busy=true;Enabled=false;
-            Note("正在检查网格覆盖和连线…",false);
+            Note("Checking mesh coverage and edges…",false);
             try{Result=await Draft.SaveAsync(validate);}
-            catch(Exception e){Note("校验失败，修改仍保留。"+e.Message,true);}
+            catch(Exception e){Note("Validation failed. Edits retained."+e.Message,true);}
             finally{busy=false;Enabled=true;RefreshState();}
             if(Result!=null)DialogResult=DialogResult.OK;
         };
         FormClosing+=(_,e)=>{
             if(busy){e.Cancel=true;return;}
-            if(Result==null&&Draft.HasChanges&&MessageBox.Show(this,"放弃本次局部密度调整？","尚未应用",
+            if(Result==null&&Draft.HasChanges&&MessageBox.Show(this,"Discard local density changes?","Pending edits",
                 MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)e.Cancel=true;
         };
         Arrange();RefreshState();
-        Note("向左减少内部点，向右增加。选区边界和圈外网格保持不动。",false);
+        Note("Drag left for fewer interior points or right for more. The boundary and outside mesh stay fixed.",false);
     }
     private void Arrange()
     {
@@ -78,9 +78,9 @@ internal sealed class DensityDialog:Form
         counts.ForeColor=Ui.Teal;
         surface.SetBounds(0,D(44),w,Math.Max(1,h-D(154)));
         int y=h-D(101);
-        less.SetBounds(D(14),y,D(38),D(36));
-        amount.SetBounds(D(52),y,w-D(422),D(40));
-        more.SetBounds(w-D(370),y,D(38),D(36));
+        less.SetBounds(D(14),y,D(55),D(36));
+        amount.SetBounds(D(69),y,w-D(457),D(40));
+        more.SetBounds(w-D(388),y,D(56),D(36));
         reset.SetBounds(w-D(320),y,D(94),D(34));
         undo.SetBounds(w-D(220),y,D(64),D(34));
         redo.SetBounds(w-D(150),y,D(64),D(34));
@@ -108,7 +108,7 @@ internal sealed class DensityDialog:Form
         amount.Enabled=surface.SelectionCount>=3;
         if(!delay.Enabled)amount.Value=surface.DensityAmount;
         reset.Enabled=surface.DensityAmount!=0;
-        counts.Text=$"选中 {surface.SelectionCount} 点   共 {surface.Mesh.Points.Length} 点   {surface.DensityDelta:+#;-#;0} 点";
+        counts.Text=$"{surface.SelectionCount} selected   {surface.Mesh.Points.Length} total   {surface.DensityDelta:+#;-#;0} vertices";
         undo.Enabled=Draft.CanUndo;redo.Enabled=Draft.CanRedo;
         apply.Enabled=Draft.HasChanges&&Draft.Closure.Problem==null;
         updating=false;

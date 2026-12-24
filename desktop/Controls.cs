@@ -140,7 +140,7 @@ internal sealed partial class MeshView : Control
         BackColor=Ui.Stage;
         Font=Ui.Font(9.5f);
         PointerWheel.ZoomAtCursor(this,Zoom);
-        AccessibleName="网格预览，滚轮缩放，按住左键平移";
+        AccessibleName="Scroll to zoom, drag to pan.";
     }
     protected override void Dispose(bool disposing)
     {

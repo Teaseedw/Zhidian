@@ -13,26 +13,26 @@ internal static class Hotkeys
     private sealed record Command(string Id, string Label, Keys Default, ToolStripMenuItem? Menu=null);
     private static readonly List<Command> main=[];
     private static readonly Dictionary<MeshAction,Command> editor=new(){
-        [MeshAction.Move]=new("mesh.move","移点",Keys.V),
-        [MeshAction.Lasso]=new("mesh.box","圈选",Keys.B),
-        [MeshAction.Add]=new("mesh.add","加点",Keys.A),
-        [MeshAction.Draw]=new("mesh.draw","连续加点",Keys.P),
-        [MeshAction.Connect]=new("mesh.connect","连续连线",Keys.L),
-        [MeshAction.DeletePoint]=new("mesh.remove","删点",Keys.D),
-        [MeshAction.DeleteEdge]=new("mesh.erase","删边",Keys.X),
-        [MeshAction.Flip]=new("mesh.flip","换边",Keys.F),
-        [MeshAction.DeleteSelected]=new("mesh.delete","删除选中的顶点",Keys.Delete),
-        [MeshAction.Undo]=new("mesh.undo","撤销",Keys.Control|Keys.Z),
-        [MeshAction.Redo]=new("mesh.redo","重做",Keys.Control|Keys.Y),
-        [MeshAction.AltRedo]=new("mesh.altredo","重做（备用）",Keys.Control|Keys.Shift|Keys.Z),
-        [MeshAction.Fit]=new("mesh.fit","适配画布",Keys.D0),
-        [MeshAction.AltFit]=new("mesh.altfit","适配画布（备用）",Keys.NumPad0),
-        [MeshAction.Snap]=new("mesh.snap","自动吸附",Keys.S),
-        [MeshAction.Mirror]=new("mesh.mirror","切换镜像方向",Keys.M),
-        [MeshAction.Lock]=new("mesh.lock","锁定或解锁选点",Keys.K),
+        [MeshAction.Move]=new("mesh.move","Move",Keys.V),
+        [MeshAction.Lasso]=new("mesh.box","Lasso",Keys.B),
+        [MeshAction.Add]=new("mesh.add","Add",Keys.A),
+        [MeshAction.Draw]=new("mesh.draw","Draw chain",Keys.P),
+        [MeshAction.Connect]=new("mesh.connect","Link chain",Keys.L),
+        [MeshAction.DeletePoint]=new("mesh.remove","Delete",Keys.D),
+        [MeshAction.DeleteEdge]=new("mesh.erase","Erase edge",Keys.X),
+        [MeshAction.Flip]=new("mesh.flip","Flip",Keys.F),
+        [MeshAction.DeleteSelected]=new("mesh.delete","Delete selected vertices",Keys.Delete),
+        [MeshAction.Undo]=new("mesh.undo","Undo",Keys.Control|Keys.Z),
+        [MeshAction.Redo]=new("mesh.redo","Redo",Keys.Control|Keys.Y),
+        [MeshAction.AltRedo]=new("mesh.altredo","Redo (alt)",Keys.Control|Keys.Shift|Keys.Z),
+        [MeshAction.Fit]=new("mesh.fit","Fit",Keys.D0),
+        [MeshAction.AltFit]=new("mesh.altfit","Fit (alt)",Keys.NumPad0),
+        [MeshAction.Snap]=new("mesh.snap","Snap",Keys.S),
+        [MeshAction.Mirror]=new("mesh.mirror","Change mirror axis",Keys.M),
+        [MeshAction.Lock]=new("mesh.lock","Lock or unlock selection",Keys.K),
     };
     private static readonly string file=Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Zhidian","hotkeys.json");
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Zhidian-EN","hotkeys.json");
     private static readonly Dictionary<string,Keys> saved=Read();
     private static Dictionary<string,Keys> Read()
     {
@@ -68,11 +68,11 @@ internal static class Hotkeys
     }
     public static void Register(ToolStripMenuItem item,Keys keys)
     {
-        if(item.Text=="退出织点" || item.ShortcutKeyDisplayString=="Alt+F4")return;
+        if(item.Text=="Exit" || item.ShortcutKeyDisplayString=="Alt+F4")return;
         string name=item.Text??"";
-        string id=name.StartsWith("打开",StringComparison.Ordinal)?"open":name;
+        string id=name.StartsWith("Open",StringComparison.Ordinal)?"open":name;
         // Keep shortcuts assigned before the staging and save actions were separated.
-        id=id switch {"布点勾选层"=>"批量布点，暂不保存","一键布点剩余图层"=>"一键布点剩余图层并保存…",_=>id};
+        id=id switch {"Mesh selected"=>"Mesh batch without saving","Mesh remaining"=>"Mesh remaining and save…",_=>id};
         var command=new Command("main."+id,name,keys,item);
         item.ShortcutKeyDisplayString="";
         var key=Get(command);
@@ -80,7 +80,7 @@ internal static class Hotkeys
         main.Add(command);
         item.Disposed+=(_,_)=>main.Remove(command);
     }
-    public static string Label(Keys key) => key==Keys.None?"未设置":new KeysConverter().ConvertToString(key)??key.ToString();
+    public static string Label(Keys key) => key==Keys.None?"None":new KeysConverter().ConvertToString(key)??key.ToString();
     public static string EditorCaption(MeshAction action,string? title=null)
     {
         var command=editor[action];
@@ -114,7 +114,7 @@ internal static class Hotkeys
 
         public ShortcutDialog()
         {
-            Text="快捷键设置";
+            Text="Shortcuts";
             StartPosition=FormStartPosition.CenterParent;
             ShowInTaskbar=false;
             Font=Ui.Font();
@@ -138,19 +138,19 @@ internal static class Hotkeys
                 buttons.Controls.Add(button);
                 return button;
             }
-            Btn("保存",Commit,true);
-            CancelButton=Btn("取消",Close);
-            Btn("恢复全部默认",()=>{for(int i=0;i<values!.Length;i++) Assign(i,commands[i].Default);Hint();});
-            Btn("清除",()=>{if(Selected>=0)Assign(Selected,Keys.None);Hint();});
-            Btn("录入按键",Record);
-            list.Columns.Add("窗口",106);
-            list.Columns.Add("操作",292);
-            list.Columns.Add("快捷键",192);
+            Btn("Save",Commit,true);
+            CancelButton=Btn("Cancel",Close);
+            Btn("Reset all",()=>{for(int i=0;i<values!.Length;i++) Assign(i,commands[i].Default);Hint();});
+            Btn("Clear",()=>{if(Selected>=0)Assign(Selected,Keys.None);Hint();});
+            Btn("Record",Record);
+            list.Columns.Add("Window",106);
+            list.Columns.Add("Action",292);
+            list.Columns.Add("Shortcut",192);
             values=commands.Select(c=>c.Menu?.ShortcutKeys??Get(c)).ToArray();
             for(int i=0;i<commands.Length;i++)
             {
                 var c=commands[i];
-                list.Items.Add(new ListViewItem(new[]{c.Menu==null?"网格编辑":"主窗口",c.Label,Label(values[i])}));
+                list.Items.Add(new ListViewItem(new[]{c.Menu==null?"Editor":"Main",c.Label,Label(values[i])}));
             }
             list.DoubleClick+=(_,_)=>Record();
             list.SelectedIndexChanged+=(_,_)=>Hint();
@@ -166,7 +166,7 @@ internal static class Hotkeys
         {
             recording=-1;
             info.ForeColor=error?Color.Firebrick:Ui.Dim;
-            info.Text=msg??"双击操作后按下新组合。主窗口支持功能键或 Ctrl / Alt 搭配字母、数字。\r\n网格编辑还支持单键。Esc 和按住空格查看原画保留。";
+            info.Text=msg??"Double-click an action and press a shortcut. Use function keys or Ctrl / Alt with a letter or number.\r\nSingle keys also work in the editor. Esc and Space are reserved.";
         }
         void Assign(int i,Keys key)
         {
@@ -178,7 +178,7 @@ internal static class Hotkeys
             if(Selected<0)return;
             recording=Selected;
             info.ForeColor=Ui.Teal;
-            info.Text="请按下「"+commands[recording].Label+"」的新快捷键，Esc 取消录入。";
+            info.Text="Press keys for "+commands[recording].Label+". Esc cancels.";
         }
         protected override bool ProcessCmdKey(ref Message msg,Keys key)
         {
@@ -189,12 +189,12 @@ internal static class Hotkeys
             if(code==Keys.Escape){Hint();return true;}
             if(!Allowed(key,commands[i].Menu==null))
             {
-                Hint("该按键受保留或可能影响输入，请重新录入其他组合。",true);
+                Hint("Reserved key. Try another shortcut.",true);
                 return true;
             }
             int conflict=Array.FindIndex(commands,c=>c!=commands[i]&&(c.Menu==null)==(commands[i].Menu==null)
                 && values[Array.IndexOf(commands,c)]==key);
-            if(conflict>=0)Hint(Label(key)+" 已用于「"+commands[conflict].Label+"」。先清除原绑定或更换按键。",true);
+            if(conflict>=0)Hint(Label(key)+" is assigned to "+commands[conflict].Label+". Clear it first or choose another.",true);
             else {Assign(i,key);Hint();}
             return true;
         }
@@ -212,7 +212,7 @@ internal static class Hotkeys
             }
             catch(Exception ex) when(ex is IOException or UnauthorizedAccessException)
             {
-                Hint("无法保存快捷键。"+ex.Message,true);
+                Hint("Could not save shortcuts."+ex.Message,true);
                 return;
             }
             saved.Clear();

@@ -28,7 +28,7 @@ internal sealed partial class Studio
     private readonly System.Windows.Forms.Timer previewDelay=new(){Interval=150};
     private CancellationTokenSource? automaticPreview;
     private Layer? navigationTarget;
-    private const string refreshMessage="正在生成图层预览，按 Esc 取消。";
+    private const string refreshMessage="Generating preview. Esc cancels.";
     private void ConnectNavigation()
     {
         previewDelay.Tick+=async(_,_)=>{
@@ -44,7 +44,7 @@ internal sealed partial class Studio
         automaticPreview=null;
         if(previous==null)return;
         previous.Cancel();
-        if(!IsDisposed&&!Disposing&&state.Text==refreshMessage)Inform("已取消切层预览。");
+        if(!IsDisposed&&!Disposing&&state.Text==refreshMessage)Inform("Layer preview cancelled.");
     }
     private bool CanAutoPreview(Layer item)=>!closeRequested&&!IsDisposed&&job==null&&meshEditor==null
         &&session!=null&&item==layers.Current&&item.Safe
@@ -55,9 +55,9 @@ internal sealed partial class Studio
         // Highlight immediately restores artwork, view and any valid result.
         // Only a missing right pane needs work after key repeat stops.
         if(session==null||meshEditor!=null||job!=null)return;
-        if(sourceStamp!=Stamp(source)){Inform("源工程已改变，请重新打开。");return;}
+        if(sourceStamp!=Stamp(source)){Inform("Source changed. Reopen the project.");return;}
         if(layers.StepPreview(step) is not {} item)return;
-        Inform($"正在查看「{item.Display}」    ↑ 上一图层    ↓ 下一图层");
+        Inform($"{item.Display}    ↑ Previous    ↓ Next");
         QueueMissingPreview(item);
     }
     private void QueueMissingPreview(Layer item)
@@ -86,7 +86,7 @@ internal sealed partial class Studio
         automaticPreview=own;
         try
         {
-            if(sourceStamp!=Stamp(source))throw new InvalidDataException("源工程已改变或被移走，请重新打开。");
+            if(sourceStamp!=Stamp(source))throw new InvalidDataException("Source changed or moved. Reopen the project.");
             var request=PreviewRequest(current);
             Inform(refreshMessage);
             // Unlike an explicit F5, background work must leave the controls
@@ -100,13 +100,13 @@ internal sealed partial class Studio
             if(sourceStamp!=Stamp(source))
             {
                 DiscardPreviewFiles(result);
-                throw new InvalidDataException("源工程已改变或被移走，请重新打开。");
+                throw new InvalidDataException("Source changed or moved. Reopen the project.");
             }
             DisplayPreview(current,result,true);
         }
         catch(Exception ex)
         {
-            if(automaticPreview==own&&!IsDisposed)Inform("自动预览未完成。"+ex.Message);
+            if(automaticPreview==own&&!IsDisposed)Inform("Auto preview incomplete."+ex.Message);
         }
         finally
         {
@@ -116,7 +116,7 @@ internal sealed partial class Studio
     private async Task Preview()
     {
         if(job!=null||meshEditor!=null||layers.Current is not {Safe:true} current||Small(current))return;
-        var result=await RunTask(PreviewRequest(current),"正在生成图层预览…");
+        var result=await RunTask(PreviewRequest(current),"Generating preview…");
         if(result==null)return;
         if(closeRequested||layers.Current!=current){DiscardPreviewFiles(result);return;}
         DisplayPreview(current,result,false);
@@ -128,7 +128,7 @@ internal sealed partial class Studio
         if(result.Artwork!=null&&art==null||result.Filtered!=null&&mask==null)
         {
             art?.Dispose();mask?.Dispose();DiscardPreviewFiles(result);
-            const string error="未能读取图层原画，保留上次预览。";
+            const string error="Could not read the artwork. Previous preview retained.";
             if(automatic)Inform(error);else Fail(error);
             return;
         }
@@ -166,6 +166,6 @@ internal sealed partial class Studio
         UpdateDesktop();
         layers.Invalidate();
         if(result.Stats?.TryGetValue("category",out var active)==true && !single.ContainsKey(current.Id))ShowProfile(categoryName);
-        Inform(result.Message ?? "滚轮缩放，按住左键拖动，双击恢复适配。");
+        Inform(result.Message ?? "Scroll to zoom, drag to pan, double-click to fit.");
     }
 }

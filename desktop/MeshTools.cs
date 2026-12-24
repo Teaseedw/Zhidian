@@ -64,7 +64,7 @@ internal static partial class MeshTools
     {
         for(int i=0;i<points.Length;i++)
             if(i!=except&&Dist2(p,points[i])<=Eps)
-                throw new InvalidOperationException("和已有点重合，请换个位置。");
+                throw new InvalidOperationException("A vertex already exists here.");
     }
 
     // A segment may share an endpoint, but may not run through a third
@@ -74,20 +74,20 @@ internal static partial class MeshTools
         var p=m.Points;
         for(int i=0;i<p.Length;i++)
             if(i!=start&&i!=end&&OnSegment(p[i],a,b))
-                return "连线经过其他顶点，请分段连接。";
+                return "An edge would pass through another vertex. Connect in segments.";
         foreach(var e in m.Lines)
         {
             if(e==replacing||e.Has(start)||e.Has(end))continue;
             var c=p[e.A];var d=p[e.B];
             if(Cross(a,b,c)*Cross(a,b,d)<0&&Cross(c,d,a)*Cross(c,d,b)<0)
-                return "连线会与已有边相交，请选择其他点。";
+                return "That edge would cross an existing edge. Choose other points.";
         }
         return null;
     }
     internal static string? ConnectionError(MeshGraph m,int start,int end,Edge? replacing=null)
     {
-        if(start==end)return "请选择两个不同的顶点。";
-        if(m.Lines.Contains(new(start,end)))return "这两个点已经相连。";
+        if(start==end)return "Choose two different vertices.";
+        if(m.Lines.Contains(new(start,end)))return "Already connected.";
         return SegmentError(m,start,end,m.Points[start],m.Points[end],replacing);
     }
     internal static void Connect(MeshGraph m,int a,int b)
@@ -99,7 +99,7 @@ internal static partial class MeshTools
 
     internal static void RemoveEdge(MeshGraph m,Edge edge)
     {
-        if(!m.Lines.Remove(edge))throw new InvalidOperationException("请选择一条已有的边。");
+        if(!m.Lines.Remove(edge))throw new InvalidOperationException("Choose an existing edge.");
         m.Removed.Add(edge);
     }
 
@@ -114,7 +114,7 @@ internal static partial class MeshTools
 
     internal static string? ExtensionError(MeshGraph m,int previous,double[] point,Edge? split)
     {
-        if(m.Points.Any(p=>Dist2(point,p)<=Eps))return "和已有点重合，请换个位置。";
+        if(m.Points.Any(p=>Dist2(point,p)<=Eps))return "A vertex already exists here.";
         if(previous<0||split?.Has(previous)==true)return null;
         return SegmentError(m,previous,-1,m.Points[previous],point,split);
     }
@@ -145,14 +145,14 @@ internal static partial class MeshTools
     internal static void Move(MeshGraph m,int v,double[] next)
     {
         if(m.Locked.Contains(v))throw new InvalidOperationException(LockedMessage);
-        if(!MoveAllowed(m,v,next))throw new InvalidOperationException("顶点重合、压在线上或连线相交，已还原该点。");
+        if(!MoveAllowed(m,v,next))throw new InvalidOperationException("Move reverted because of overlapping vertices or intersecting edges.");
         m.Points[v]=next;
     }
 
     internal static void Insert(MeshGraph m,double[] cursor,Edge? snap)
     {
         int n=m.Points.Length;
-        if(n>=32767)throw new InvalidOperationException("此层已达到顶点上限。");
+        if(n>=32767)throw new InvalidOperationException("Vertex limit reached.");
         var p=m.Points;
         if(snap==null)
             foreach(var e in m.Lines)
@@ -166,7 +166,7 @@ internal static partial class MeshTools
         }
         m.Points=[..p,point];
     }
-    internal const string LockedMessage="包含锁定点，请先解锁或将其移出选区。";
+    internal const string LockedMessage="Unlock locked vertices or deselect them first.";
     internal static void Delete(MeshGraph m,int v)=>DeleteMany(m,[v]);
 
     internal static int[] DeleteMany(MeshGraph m,IReadOnlyCollection<int> vertices)
@@ -211,7 +211,7 @@ internal static partial class MeshTools
     // Check the final winding once per triangle, then the full line drawing.
     private static void ApplyPositions(MeshGraph m,double[][] positions)
     {
-        const string invalid="移动后会有点重合、连线交叉或翻面，已还原整组选点。";
+        const string invalid="Move reverted to prevent overlaps, crossings or flipped faces.";
         var original=m.Points;
         var higher=new List<int>?[original.Length];
         foreach(var e in m.Lines)(higher[e.A]??=[]).Add(e.B);
@@ -296,10 +296,10 @@ internal static partial class MeshTools
         int a=e.A,b=e.B;
         int u=NextRay(m,a,b,1),v=NextRay(m,a,b,-1);
         if(u<0||v<0||u!=NextRay(m,b,a,-1)||v!=NextRay(m,b,a,1))
-            throw new InvalidOperationException("请选择两个三角形共用的内部连线。");
+            throw new InvalidOperationException("Choose a shared interior edge.");
         var p=m.Points;
         if(Cross(p[u],p[v],p[a])*Cross(p[u],p[v],p[b])>=0)
-            throw new InvalidOperationException("这两个三角形无法组成凸四边形。");
+            throw new InvalidOperationException("These triangles do not form a convex quadrilateral.");
         if(ConnectionError(m,u,v,e) is string error)throw new InvalidOperationException(error);
         var replacement=new Edge(u,v);
         m.Lines.Remove(e);m.Lines.Add(replacement);m.Removed.Remove(replacement);
@@ -356,9 +356,9 @@ internal static partial class MeshTools
                     if(low[v]>order[parent])Bridges.Add(new(v,parent));
                 }
             }
-            Problem=n<3?"至少需要三个点围成闭合网格。":
-                OpenCount>0?$"有 {OpenCount} 个红色顶点未闭合，每个点至少需连接两个不同的点。":
-                Bridges.Count>0?$"有 {Bridges.Count} 条红色连线没有围成面，请继续补线。":null;
+            Problem=n<3?"At least three points are needed to close a mesh.":
+                OpenCount>0?$"{OpenCount} open vertices in red. Connect each to at least two other vertices.":
+                Bridges.Count>0?$"{Bridges.Count} red edges need more connections to form faces.":null;
         }
     }
 }

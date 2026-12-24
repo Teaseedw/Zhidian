@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "织点个人布点配置 v1",
+  "title": "Zhidian profile v1",
   "required": [
     "version",
     "name",
@@ -22,15 +22,15 @@
     "caseLibrary": {
       "type": "string",
       "maxLength": 256,
-      "description": "可选的个人案例库标识，只跟随配置保存。"
+      "description": "Optional reference library ID."
     },
     "params": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "outlineOnly": {
-          "title": "仅外轮廓",
-          "description": "单层只沿外缘，双层加一排护边。均不按纹理补点。",
+          "title": "Outline only",
+          "description": "Off uses normal meshing. Single row traces the outside. Double row adds support. Both skip texture detail.",
           "type": "integer",
           "minimum": 0,
           "maximum": 2,
@@ -51,12 +51,12 @@
           "x-overridable": true
         },
         "rows": {
-          "title": "护边排数",
-          "description": "两排护住轮廓，三排在里面再加一排。很细的发丝会共用中线。",
+          "title": "Edge rows",
+          "description": "Two rows trace the edge. Three add support inside. Fine strands share one centerline.",
           "type": "integer",
           "minimum": 2,
           "maximum": 3,
-          "x-unit": "排",
+          "x-unit": "rows",
           "x-step": 1,
           "default": 2,
           "x-appliesTo": [
@@ -73,8 +73,8 @@
           "x-overridable": true
         },
         "contactOffset": {
-          "title": "贴边排内移",
-          "description": "从线稿内边往填色处移。0 贴着线稿，两排调内排，三排调中排。",
+          "title": "Outline inset",
+          "description": "Move the inner row (2 rows) or middle row (3 rows) inward. 0 hugs the outline.",
           "type": "number",
           "minimum": 0,
           "maximum": 16,
@@ -94,8 +94,8 @@
           "x-overridable": true
         },
         "outerDistance": {
-          "title": "外排距离",
-          "description": "两排从线稿外边往外量，三排从中排往外量。0 自动。",
+          "title": "Outer gap",
+          "description": "Measured from the outline with 2 rows, or the middle row with 3. 0 = auto.",
           "type": "number",
           "minimum": 0,
           "maximum": 96,
@@ -116,8 +116,8 @@
           "x-overridable": true
         },
         "innerDistance": {
-          "title": "内排距离",
-          "description": "从中排往图内量。0 自动。只在三排时使用。",
+          "title": "Inner gap",
+          "description": "Distance inward from the middle row. 3 rows only. 0 = auto.",
           "type": "number",
           "minimum": 0,
           "maximum": 96,
@@ -137,12 +137,12 @@
           "x-overridable": true
         },
         "edgeSpacing": {
-          "title": "护边点距",
-          "description": "沿图层外轮廓，相邻两点隔多远。越大，点越稀。",
+          "title": "Edge spacing",
+          "description": "Higher values spread vertices farther apart along the outline.",
           "type": "number",
           "minimum": 0.6,
           "maximum": 1.8,
-          "x-unit": "倍",
+          "x-unit": "×",
           "x-step": 0.05,
           "default": 1,
           "x-appliesTo": [
@@ -158,12 +158,12 @@
           "x-overridable": true
         },
         "edgeGap": {
-          "title": "自动排距倍率",
-          "description": "排距填 0 时生效。越大，相邻两排离得越远。",
+          "title": "Auto row gap",
+          "description": "When row distance is 0, increase this to spread rows apart.",
           "type": "number",
           "minimum": 0.6,
           "maximum": 1.6,
-          "x-unit": "倍",
+          "x-unit": "×",
           "x-step": 0.05,
           "default": 1,
           "x-appliesTo": [
@@ -179,12 +179,12 @@
           "x-overridable": true
         },
         "smoothing": {
-          "title": "轮廓平滑",
-          "description": "越大，转弯越圆滑。尖角太圆时调小。",
+          "title": "Smoothing",
+          "description": "Higher values round bends. Lower to keep sharp corners.",
           "type": "number",
           "minimum": 0.5,
           "maximum": 2,
-          "x-unit": "倍",
+          "x-unit": "×",
           "x-step": 0.05,
           "default": 1,
           "x-appliesTo": [
@@ -201,8 +201,8 @@
           "x-overridable": true
         },
         "symmetryMode": {
-          "title": "强制对称",
-          "description": "0 自动，1 左右，2 上下，3 双轴，4 关闭。以图层中心为轴。",
+          "title": "Symmetry",
+          "description": "0 Auto, 1 left/right, 2 top/bottom, 3 both, 4 off. Uses the layer center.",
           "type": "integer",
           "minimum": 0,
           "maximum": 4,
@@ -223,12 +223,12 @@
           "x-overridable": false
         },
         "density": {
-          "title": "整体密度",
-          "description": "越大，整个图层的点越密。",
+          "title": "Density",
+          "description": "Increase for more vertices across the layer.",
           "type": "number",
           "minimum": 0.05,
           "maximum": 5,
-          "x-unit": "倍",
+          "x-unit": "×",
           "x-step": 0.05,
           "default": 0.5,
           "x-appliesTo": [
@@ -245,12 +245,12 @@
           "x-overridable": true
         },
         "detail": {
-          "title": "内部密度",
-          "description": "只调图层里面的疏密，越大点越多。护边不变。",
+          "title": "Interior",
+          "description": "Increase for more interior points. Keeps edge density.",
           "type": "number",
           "minimum": 0.05,
           "maximum": 5,
-          "x-unit": "倍",
+          "x-unit": "×",
           "x-step": 0.05,
           "default": 0.5,
           "x-appliesTo": [
@@ -266,12 +266,12 @@
           "x-overridable": true
         },
         "textureWeight": {
-          "title": "纹理重视度",
-          "description": "越大，越仔细地沿高光、阴影和色块交界布点。0 关闭。",
+          "title": "Texture weight",
+          "description": "Follow highlights, shadows and color boundaries more closely. 0 = off.",
           "type": "number",
           "minimum": 0,
           "maximum": 5,
-          "x-unit": "倍",
+          "x-unit": "×",
           "x-step": 0.1,
           "default": 2.5,
           "x-appliesTo": [
@@ -287,12 +287,12 @@
           "x-overridable": true
         },
         "guideSensitivity": {
-          "title": "色界灵敏度",
-          "description": "越大，越容易找到颜色相近的高光和阴影。",
+          "title": "Sensitivity",
+          "description": "Increase to detect faint color transitions.",
           "type": "number",
           "minimum": 0.4,
           "maximum": 2.5,
-          "x-unit": "倍",
+          "x-unit": "×",
           "x-step": 0.05,
           "default": 0.8,
           "x-appliesTo": [
@@ -308,8 +308,8 @@
           "x-overridable": true
         },
         "fillBlank": {
-          "title": "空白处补点",
-          "description": "0 关闭，1 开启。关闭后只留护边、纹理和连成网格必需的点。",
+          "title": "Fill gaps",
+          "description": "1 fills plain areas. 0 keeps edges, detail and essential support points.",
           "type": "integer",
           "minimum": 0,
           "maximum": 1,
@@ -329,12 +329,12 @@
           "x-overridable": true
         },
         "fillSpacing": {
-          "title": "空白补点间距",
-          "description": "只管空白处。越大，补的点越少。要停用请关闭「空白处补点」。",
+          "title": "Fill spacing",
+          "description": "Increase to add fewer points in plain areas. Turn off Fill gaps to stop.",
           "type": "number",
           "minimum": 0.6,
           "maximum": 5,
-          "x-unit": "倍",
+          "x-unit": "×",
           "x-step": 0.05,
           "default": 1,
           "x-appliesTo": [
@@ -350,12 +350,12 @@
           "x-overridable": true
         },
         "strokeSpacing": {
-          "title": "细线点距",
-          "description": "只用于细线和绳带。沿线往前，越大点越稀。",
+          "title": "Line spacing",
+          "description": "Increase to spread vertices along narrow strokes or ribbons.",
           "type": "number",
           "minimum": 0.5,
           "maximum": 2,
-          "x-unit": "倍",
+          "x-unit": "×",
           "x-step": 0.05,
           "default": 1,
           "x-appliesTo": [
@@ -364,8 +364,8 @@
           "x-overridable": true
         },
         "strokeMargin": {
-          "title": "细线加宽",
-          "description": "细线自动包边后，再加宽或收窄多少。负数收窄，也会影响线头。",
+          "title": "Line margin",
+          "description": "Extra width around thin lines and tips. Negative narrows the margin.",
           "type": "number",
           "minimum": -1.5,
           "maximum": 8,
@@ -378,12 +378,12 @@
           "x-overridable": true
         },
         "limit": {
-          "title": "整模点数上限",
-          "description": "自动按网格图层数 × 100 计算，含未选层。-1 自动，0 不限，正数为固定上限。",
+          "title": "Vertex limit",
+          "description": "-1 = 100 per mesh layer, including unselected layers. 0 = unlimited. Positive = fixed cap.",
           "type": "integer",
           "minimum": -1,
           "maximum": 10000000,
-          "x-unit": "点",
+          "x-unit": "pts",
           "x-step": 100,
           "default": -1,
           "x-appliesTo": [
@@ -400,8 +400,8 @@
           "x-overridable": false
         },
         "minLayerSize": {
-          "title": "跳过小图层",
-          "description": "可见部分的长边不超过这个尺寸就跳过。0 不跳过。",
+          "title": "Skip small",
+          "description": "Skip layers whose visible long side is at or below this size. 0 = off.",
           "type": "integer",
           "minimum": 0,
           "maximum": 65535,
@@ -422,8 +422,8 @@
           "x-overridable": false
         },
         "alphaThreshold": {
-          "title": "Alpha 阈值",
-          "description": "忽略透明度很高的像素，越大忽略得越多。0 保留所有可见部分。",
+          "title": "Alpha limit",
+          "description": "Ignore pixels at or below this alpha. 0 keeps all visible pixels.",
           "type": "integer",
           "minimum": 0,
           "maximum": 254,
@@ -444,12 +444,12 @@
           "x-overridable": true
         },
         "sizeContrast": {
-          "title": "大小区分度",
-          "description": "0 不区分，1 为默认。调高后，大块内部更疏，小块更密。大块的护边点距和排距保持原设置。",
+          "title": "Size contrast",
+          "description": "Higher values thin large interiors and densify small layers. Large edge spacing stays fixed. 0 = off.",
           "type": "number",
           "minimum": 0,
           "maximum": 3,
-          "x-unit": "倍",
+          "x-unit": "×",
           "x-step": 0.1,
           "default": 1.0,
           "x-appliesTo": [
@@ -466,8 +466,8 @@
           "x-overridable": false
         },
         "canvasAdapt": {
-          "title": "按画布占比降密",
-          "description": "图层占画布越小，减掉的点越多。0 关闭，100 最强。",
+          "title": "Canvas scaling",
+          "description": "Reduce density on layers small relative to the canvas. 0 = off, 100 = strongest.",
           "type": "integer",
           "minimum": 0,
           "maximum": 100,
@@ -495,39 +495,39 @@
       "properties": {
         "eyelash": {
           "$ref": "#/$defs/eyelashOverride",
-          "title": "睫毛"
+          "title": "Eyelashes"
         },
         "normal": {
           "$ref": "#/$defs/eyelashOverride",
-          "title": "普通部件"
+          "title": "General"
         },
         "hair": {
           "$ref": "#/$defs/eyelashOverride",
-          "title": "头发"
+          "title": "Hair"
         },
         "jewel": {
           "$ref": "#/$defs/eyelashOverride",
-          "title": "饰品"
+          "title": "Accessories"
         },
         "face": {
           "$ref": "#/$defs/eyelashOverride",
-          "title": "面部细节"
+          "title": "Face detail"
         },
         "body": {
           "$ref": "#/$defs/eyelashOverride",
-          "title": "身体与衣物"
+          "title": "Body / clothing"
         },
         "skin": {
           "$ref": "#/$defs/eyelashOverride",
-          "title": "大块底色"
+          "title": "Flat skin"
         },
         "stroke": {
           "$ref": "#/$defs/strokeOverride",
-          "title": "细线"
+          "title": "Thin lines"
         },
         "longHair": {
           "$ref": "#/$defs/eyelashOverride",
-          "title": "长发"
+          "title": "Long hair"
         }
       }
     }
@@ -538,8 +538,8 @@
       "additionalProperties": false,
       "properties": {
         "outlineOnly": {
-          "title": "仅外轮廓",
-          "description": "单层只沿外缘，双层加一排护边。均不按纹理补点。",
+          "title": "Outline only",
+          "description": "Off uses normal meshing. Single row traces the outside. Double row adds support. Both skip texture detail.",
           "type": "integer",
           "minimum": 0,
           "maximum": 2,
@@ -547,17 +547,17 @@
           "x-step": 1
         },
         "rows": {
-          "title": "护边排数",
-          "description": "两排护住轮廓，三排在里面再加一排。很细的发丝会共用中线。",
+          "title": "Edge rows",
+          "description": "Two rows trace the edge. Three add support inside. Fine strands share one centerline.",
           "type": "integer",
           "minimum": 2,
           "maximum": 3,
-          "x-unit": "排",
+          "x-unit": "rows",
           "x-step": 1
         },
         "contactOffset": {
-          "title": "贴边排内移",
-          "description": "从线稿内边往填色处移。0 贴着线稿，两排调内排，三排调中排。",
+          "title": "Outline inset",
+          "description": "Move the inner row (2 rows) or middle row (3 rows) inward. 0 hugs the outline.",
           "type": "number",
           "minimum": 0,
           "maximum": 16,
@@ -565,8 +565,8 @@
           "x-step": 0.25
         },
         "outerDistance": {
-          "title": "外排距离",
-          "description": "两排从线稿外边往外量，三排从中排往外量。0 自动。",
+          "title": "Outer gap",
+          "description": "Measured from the outline with 2 rows, or the middle row with 3. 0 = auto.",
           "type": "number",
           "minimum": 0,
           "maximum": 96,
@@ -574,8 +574,8 @@
           "x-step": 0.25
         },
         "innerDistance": {
-          "title": "内排距离",
-          "description": "从中排往图内量。0 自动。只在三排时使用。",
+          "title": "Inner gap",
+          "description": "Distance inward from the middle row. 3 rows only. 0 = auto.",
           "type": "number",
           "minimum": 0,
           "maximum": 96,
@@ -583,71 +583,71 @@
           "x-step": 0.25
         },
         "edgeSpacing": {
-          "title": "护边点距",
-          "description": "沿图层外轮廓，相邻两点隔多远。越大，点越稀。",
+          "title": "Edge spacing",
+          "description": "Higher values spread vertices farther apart along the outline.",
           "type": "number",
           "minimum": 0.6,
           "maximum": 1.8,
-          "x-unit": "倍",
+          "x-unit": "×",
           "x-step": 0.05
         },
         "edgeGap": {
-          "title": "自动排距倍率",
-          "description": "排距填 0 时生效。越大，相邻两排离得越远。",
+          "title": "Auto row gap",
+          "description": "When row distance is 0, increase this to spread rows apart.",
           "type": "number",
           "minimum": 0.6,
           "maximum": 1.6,
-          "x-unit": "倍",
+          "x-unit": "×",
           "x-step": 0.05
         },
         "smoothing": {
-          "title": "轮廓平滑",
-          "description": "越大，转弯越圆滑。尖角太圆时调小。",
+          "title": "Smoothing",
+          "description": "Higher values round bends. Lower to keep sharp corners.",
           "type": "number",
           "minimum": 0.5,
           "maximum": 2,
-          "x-unit": "倍",
+          "x-unit": "×",
           "x-step": 0.05
         },
         "density": {
-          "title": "整体密度",
-          "description": "越大，整个图层的点越密。",
+          "title": "Density",
+          "description": "Increase for more vertices across the layer.",
           "type": "number",
           "minimum": 0.05,
           "maximum": 5,
-          "x-unit": "倍",
+          "x-unit": "×",
           "x-step": 0.05
         },
         "detail": {
-          "title": "内部密度",
-          "description": "只调图层里面的疏密，越大点越多。护边不变。",
+          "title": "Interior",
+          "description": "Increase for more interior points. Keeps edge density.",
           "type": "number",
           "minimum": 0.05,
           "maximum": 5,
-          "x-unit": "倍",
+          "x-unit": "×",
           "x-step": 0.05
         },
         "textureWeight": {
-          "title": "纹理重视度",
-          "description": "越大，越仔细地沿高光、阴影和色块交界布点。0 关闭。",
+          "title": "Texture weight",
+          "description": "Follow highlights, shadows and color boundaries more closely. 0 = off.",
           "type": "number",
           "minimum": 0,
           "maximum": 5,
-          "x-unit": "倍",
+          "x-unit": "×",
           "x-step": 0.1
         },
         "guideSensitivity": {
-          "title": "色界灵敏度",
-          "description": "越大，越容易找到颜色相近的高光和阴影。",
+          "title": "Sensitivity",
+          "description": "Increase to detect faint color transitions.",
           "type": "number",
           "minimum": 0.4,
           "maximum": 2.5,
-          "x-unit": "倍",
+          "x-unit": "×",
           "x-step": 0.05
         },
         "fillBlank": {
-          "title": "空白处补点",
-          "description": "0 关闭，1 开启。关闭后只留护边、纹理和连成网格必需的点。",
+          "title": "Fill gaps",
+          "description": "1 fills plain areas. 0 keeps edges, detail and essential support points.",
           "type": "integer",
           "minimum": 0,
           "maximum": 1,
@@ -655,17 +655,17 @@
           "x-step": 1
         },
         "fillSpacing": {
-          "title": "空白补点间距",
-          "description": "只管空白处。越大，补的点越少。要停用请关闭「空白处补点」。",
+          "title": "Fill spacing",
+          "description": "Increase to add fewer points in plain areas. Turn off Fill gaps to stop.",
           "type": "number",
           "minimum": 0.6,
           "maximum": 5,
-          "x-unit": "倍",
+          "x-unit": "×",
           "x-step": 0.05
         },
         "alphaThreshold": {
-          "title": "Alpha 阈值",
-          "description": "忽略透明度很高的像素，越大忽略得越多。0 保留所有可见部分。",
+          "title": "Alpha limit",
+          "description": "Ignore pixels at or below this alpha. 0 keeps all visible pixels.",
           "type": "integer",
           "minimum": 0,
           "maximum": 254,
@@ -679,8 +679,8 @@
       "additionalProperties": false,
       "properties": {
         "outlineOnly": {
-          "title": "仅外轮廓",
-          "description": "单层只沿外缘，双层加一排护边。均不按纹理补点。",
+          "title": "Outline only",
+          "description": "Off uses normal meshing. Single row traces the outside. Double row adds support. Both skip texture detail.",
           "type": "integer",
           "minimum": 0,
           "maximum": 2,
@@ -688,17 +688,17 @@
           "x-step": 1
         },
         "rows": {
-          "title": "护边排数",
-          "description": "两排护住轮廓，三排在里面再加一排。很细的发丝会共用中线。",
+          "title": "Edge rows",
+          "description": "Two rows trace the edge. Three add support inside. Fine strands share one centerline.",
           "type": "integer",
           "minimum": 2,
           "maximum": 3,
-          "x-unit": "排",
+          "x-unit": "rows",
           "x-step": 1
         },
         "outerDistance": {
-          "title": "外排距离",
-          "description": "两排从线稿外边往外量，三排从中排往外量。0 自动。",
+          "title": "Outer gap",
+          "description": "Measured from the outline with 2 rows, or the middle row with 3. 0 = auto.",
           "type": "number",
           "minimum": 0,
           "maximum": 96,
@@ -706,35 +706,35 @@
           "x-step": 0.25
         },
         "smoothing": {
-          "title": "轮廓平滑",
-          "description": "越大，转弯越圆滑。尖角太圆时调小。",
+          "title": "Smoothing",
+          "description": "Higher values round bends. Lower to keep sharp corners.",
           "type": "number",
           "minimum": 0.5,
           "maximum": 2,
-          "x-unit": "倍",
+          "x-unit": "×",
           "x-step": 0.05
         },
         "density": {
-          "title": "整体密度",
-          "description": "越大，整个图层的点越密。",
+          "title": "Density",
+          "description": "Increase for more vertices across the layer.",
           "type": "number",
           "minimum": 0.05,
           "maximum": 5,
-          "x-unit": "倍",
+          "x-unit": "×",
           "x-step": 0.05
         },
         "strokeSpacing": {
-          "title": "细线点距",
-          "description": "只用于细线和绳带。沿线往前，越大点越稀。",
+          "title": "Line spacing",
+          "description": "Increase to spread vertices along narrow strokes or ribbons.",
           "type": "number",
           "minimum": 0.5,
           "maximum": 2,
-          "x-unit": "倍",
+          "x-unit": "×",
           "x-step": 0.05
         },
         "strokeMargin": {
-          "title": "细线加宽",
-          "description": "细线自动包边后，再加宽或收窄多少。负数收窄，也会影响线头。",
+          "title": "Line margin",
+          "description": "Extra width around thin lines and tips. Negative narrows the margin.",
           "type": "number",
           "minimum": -1.5,
           "maximum": 8,
@@ -742,8 +742,8 @@
           "x-step": 0.1
         },
         "alphaThreshold": {
-          "title": "Alpha 阈值",
-          "description": "忽略透明度很高的像素，越大忽略得越多。0 保留所有可见部分。",
+          "title": "Alpha limit",
+          "description": "Ignore pixels at or below this alpha. 0 keeps all visible pixels.",
           "type": "integer",
           "minimum": 0,
           "maximum": 254,

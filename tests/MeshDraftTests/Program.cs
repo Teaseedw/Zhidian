@@ -454,7 +454,7 @@ static void CheckRecovery(MeshData input)
     var folder=Directory.CreateTempSubdirectory("ZhidianTests-");
     try
     {
-        string source=Path.Combine(folder.FullName,"工程.cmo3");
+        string source=Path.Combine(folder.FullName,"Project.cmo3");
         File.WriteAllText(source,"original");
         var stamp=(new FileInfo(source).Length,File.GetLastWriteTimeUtc(source));
         var dir=Path.Combine(folder.FullName,"Recovery");
@@ -493,7 +493,7 @@ static void CheckRecovery(MeshData input)
             catch(InvalidDataException){}
             try{reopened.Read((stamp.Item1+1,stamp.Item2));throw new Exception("Accepted resized source");}
             catch(InvalidDataException){}
-            using var other=new MeshRecovery(dir,Path.Combine(folder.FullName,"sub","工程.cmo3"));
+            using var other=new MeshRecovery(dir,Path.Combine(folder.FullName,"sub","Project.cmo3"));
             Check(other.Read(stamp)==null,"Mixed up same-named projects");
             other.Write(stamp,[hand]);
             reopened.Write(stamp,[entries[1]]);

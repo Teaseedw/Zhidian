@@ -56,7 +56,7 @@ class LayerCategoryTests(unittest.TestCase):
         opts = dict(profile=self.p, category='eyelash')
         for mode in (1,2):
             cfg = dict(profiles.for_category(self.p,'eyelash'), outlineOnly=mode)
-            with self.assertRaisesRegex(ValueError,'胶水'):
+            with self.assertRaisesRegex(ValueError,'glue'):
                 layer_scope.outline(self.art,dict(self.rec,gluePins=[0]),opts,cfg,self.canvas)
             (q,t,_,_),stats = layer_scope.outline(self.art,self.rec,opts,cfg,self.canvas)
             edges,counts = weave.edgelist(t)

@@ -14,10 +14,10 @@ internal sealed class MeshEditor:UserControl
     private readonly Label stats=Caption(9f,true), zoom=Caption(), hint=Caption(), status=Caption();
     private readonly RadioButton[] modes;
     private readonly CheckBox snap=new(){Text=EditorCaption(MeshAction.Snap),Checked=true,Cursor=Cursors.Hand};
-    private readonly ComboBox mirror=Options(EditorCaption(MeshAction.Mirror,"关闭镜像"),
-        EditorCaption(MeshAction.Mirror,"左右镜像"),EditorCaption(MeshAction.Mirror,"上下镜像"));
-    private readonly string lockText=EditorCaption(MeshAction.Lock,"锁定选点"),unlockText=EditorCaption(MeshAction.Lock,"解锁选点");
-    private readonly ActionButton axis=new("选点设轴"),lockPoints=new(""),unlock=new("全部解锁");
+    private readonly ComboBox mirror=Options(EditorCaption(MeshAction.Mirror,"Mirror off"),
+        EditorCaption(MeshAction.Mirror,"Mirror X"),EditorCaption(MeshAction.Mirror,"Mirror Y"));
+    private readonly string lockText=EditorCaption(MeshAction.Lock,"Lock"),unlockText=EditorCaption(MeshAction.Lock,"Unlock");
+    private readonly ActionButton axis=new("Set axis"),lockPoints=new(""),unlock=new("Unlock all");
     private static ComboBox Options(params string[] labels)
     {
         var combo=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,FlatStyle=FlatStyle.Flat,BackColor=Ui.Panel};
@@ -26,17 +26,17 @@ internal sealed class MeshEditor:UserControl
     }
     private readonly ToolTip tips=new(){AutoPopDelay=14000};
     private readonly ActionButton undo=new(EditorCaption(MeshAction.Undo)),redo=new(EditorCaption(MeshAction.Redo)),
-        minus=new("−"),plus=new("+"),fit=new(EditorCaption(MeshAction.Fit,"适配"));
-    private readonly ActionButton cancel=new("取消编辑"), save=new("保存修改",Tone.Primary);
+        minus=new("−"),plus=new("+"),fit=new(EditorCaption(MeshAction.Fit,"Fit"));
+    private readonly ActionButton cancel=new("Cancel"), save=new("Apply",Tone.Primary);
     private static readonly (MeshAction Action,string Hint)[] Modes=[
-        (MeshAction.Move,"拖动顶点移动，拖动空白处圈选。按住 Ctrl 可增减选中的点。"),
-        (MeshAction.Lasso,"按住左键自由圈选，松开自动闭合。Shift 追加。拖动选点可整组移动。"),
-        (MeshAction.Add,"单击加点，靠近顶点可复用，靠近边可拆分。Shift 暂停吸附。"),
-        (MeshAction.Draw,"逐点绘制并连线，点击起点闭合。右键或 Esc 结束。"),
-        (MeshAction.Connect,"依次点击已有顶点连续连线，点击起点闭合。右键单击或 Esc 结束。"),
-        (MeshAction.DeletePoint,"单击删除顶点和相连的边。"),
-        (MeshAction.DeleteEdge,"单击高亮的边，只删除这条边并保留两端顶点。"),
-        (MeshAction.Flip,"单击相邻三角形的共用边，切换为另一条对角线。仅限凸四边形。")];
+        (MeshAction.Move,"Drag to move vertices or lasso empty space. Ctrl toggles selection."),
+        (MeshAction.Lasso,"Drag a freehand loop. Shift adds. Drag selected points to move them together."),
+        (MeshAction.Add,"Click to place a point. Snap to reuse a vertex or split an edge. Shift disables snapping."),
+        (MeshAction.Draw,"Click to add connected points. Click the start to close. Right-click or Esc to end."),
+        (MeshAction.Connect,"Click existing points in sequence. Click the start to close. Right-click or Esc to end."),
+        (MeshAction.DeletePoint,"Click to remove a vertex and its edges."),
+        (MeshAction.DeleteEdge,"Click the highlighted edge to remove it and keep both endpoints."),
+        (MeshAction.Flip,"Click a shared diagonal to flip it. Requires a convex quad.")];
     public bool HasChanges=>surface.Draft.HasChanges;
     public bool Saving=>surface.Draft.Saving;
     public event Action<MeshData>? Saved;
@@ -49,7 +49,7 @@ internal sealed class MeshEditor:UserControl
         this.validate=validate;
         AutoScaleMode=AutoScaleMode.None;
         Font=Ui.Font();ForeColor=Ui.Ink;BackColor=Ui.Panel;DoubleBuffered=true;
-        title.Text="手动编辑   /   "+layer.Display;
+        title.Text="Edit mesh   /   "+layer.Display;
         tips.SetToolTip(title,layer.Path+"\r\n"+layer.Id);
         draftState.TextAlign=ContentAlignment.MiddleRight;
         surface=new MeshSurface(mesh,layer.Original){BackColor=background};
@@ -58,7 +58,7 @@ internal sealed class MeshEditor:UserControl
             var key=EditorLabel(tool.Action);
             var help=tool.Hint;
             if(tool.Action is MeshAction.Lasso or MeshAction.DeletePoint)
-                help+="  "+EditorCaption(MeshAction.DeleteSelected,"批量删除");
+                help+="  "+EditorCaption(MeshAction.DeleteSelected,"Delete selected");
             var button=new RadioButton {Text=EditorCaption(tool.Action),Appearance=Appearance.Button,FlatStyle=FlatStyle.Flat,
                 BackColor=Ui.Header,ForeColor=Ui.Ink,Cursor=Cursors.Hand,TextAlign=ContentAlignment.MiddleCenter};
             button.FlatAppearance.BorderColor=Ui.Line;
@@ -79,11 +79,11 @@ internal sealed class MeshEditor:UserControl
         tools.Controls.AddRange(modes);
         tools.Controls.AddRange([title,draftState,undo,redo,minus,plus,zoom,fit,stats,hint]);
         tools.Controls.AddRange([snap,mirror,axis,lockPoints,unlock]);
-        tips.SetToolTip(snap,"加点和连线时吸附到已有顶点。按住 Shift 暂停吸附。    "+EditorLabel(MeshAction.Snap));
-        tips.SetToolTip(mirror,"在本层同步编辑两侧，切换方向时恢复图层中轴。    "+EditorLabel(MeshAction.Mirror));
-        tips.SetToolTip(axis,"用选中的一个点或两个点的中点设置对称轴。");
-        tips.SetToolTip(lockPoints,"本次编辑中防止选中的顶点被移动或删除。    "+EditorLabel(MeshAction.Lock));
-        tips.SetToolTip(unlock,"解除本次编辑中的所有顶点锁定。");
+        tips.SetToolTip(snap,"Snap to existing points while drawing. Hold Shift to pause.    "+EditorLabel(MeshAction.Snap));
+        tips.SetToolTip(mirror,"Edit both sides. Changing direction resets the axis to the layer center.    "+EditorLabel(MeshAction.Mirror));
+        tips.SetToolTip(axis,"Use one selected point or the midpoint of two for the mirror axis.");
+        tips.SetToolTip(lockPoints,"Prevent moving or deleting the selected vertices during this edit.    "+EditorLabel(MeshAction.Lock));
+        tips.SetToolTip(unlock,"Unlock every vertex in this edit.");
         snap.CheckedChanged+=(_,_)=>surface.SetSnap(snap.Checked);
         mirror.SelectedIndexChanged+=(_,_)=>surface.SetMirror(mirror.SelectedIndex-1);
         axis.Click+=(_,_)=>surface.SetAxis();
@@ -93,10 +93,10 @@ internal sealed class MeshEditor:UserControl
         Controls.AddRange([tools,surface,footer]);
         hint.BackColor=Ui.Panel;
         zoom.TextAlign=ContentAlignment.MiddleCenter;stats.TextAlign=ContentAlignment.MiddleRight;
-        tips.SetToolTip(undo,"撤销上次操作    "+EditorLabel(MeshAction.Undo));tips.SetToolTip(redo,"重做    "+EditorLabel(MeshAction.Redo));
-        tips.SetToolTip(fit,"适配画布    "+EditorLabel(MeshAction.Fit));tips.SetToolTip(plus,"放大");tips.SetToolTip(minus,"缩小");
-        tips.SetToolTip(save,"网格须覆盖有效原画。闭合后自动划分三角面，保留手动连线。校验通过后应用到本层。");
-        tips.SetToolTip(cancel,"放弃这次编辑，恢复进入编辑前的预览。");
+        tips.SetToolTip(undo,"Undo    "+EditorLabel(MeshAction.Undo));tips.SetToolTip(redo,"Redo    "+EditorLabel(MeshAction.Redo));
+        tips.SetToolTip(fit,"Fit    "+EditorLabel(MeshAction.Fit));tips.SetToolTip(plus,"Zoom in");tips.SetToolTip(minus,"Zoom out");
+        tips.SetToolTip(save,"Cover all visible pixels. Closed faces are triangulated while preserving your edges. Apply validates the result.");
+        tips.SetToolTip(cancel,"Discard edits and return to the previous preview.");
         undo.Click+=(_,_)=>surface.History(-1);redo.Click+=(_,_)=>surface.History(1);
         minus.Click+=(_,_)=>surface.Zoom(1/1.25f);plus.Click+=(_,_)=>surface.Zoom(1.25f);
         fit.Click+=(_,_)=>surface.Fit();
@@ -108,7 +108,7 @@ internal sealed class MeshEditor:UserControl
         Resize+=(_,_)=>Arrange();
         DpiChangedAfterParent+=(_,_)=>Arrange();
         Arrange();
-        Notify(surface.HasPicture?"滚轮缩放    右键或中键平移    按住空格查看原画":"未找到图层原画，当前仅显示网格。",!surface.HasPicture);
+        Notify(surface.HasPicture?"Scroll to zoom    Right or middle drag to pan    Hold Space for art":"Artwork missing. Mesh only.",!surface.HasPicture);
     }
     private void Arrange()
     {
@@ -173,16 +173,16 @@ internal sealed class MeshEditor:UserControl
         unlock.Enabled=m.Locked.Count>0;
         var problem=surface.Draft.Closure.Problem;
         save.Enabled=HasChanges&&!Saving&&problem==null;
-        string note=problem??"网格须覆盖有效原画。「保存修改」应用到本层，点击「保存工程」后写入文件。";
+        string note=problem??"Cover all visible pixels. Apply updates this layer. Save project writes the file.";
         if(saveNote.Text!=note)
         {
             saveNote.Text=note;
             saveNote.ForeColor=problem==null?Ui.Dim:Ui.Hex("AC3325");
             tips.SetToolTip(saveNote,note);
         }
-        draftState.Text=Saving?"正在校验…":HasChanges?"草稿未保存":"暂无修改";
+        draftState.Text=Saving?"Validating…":HasChanges?"Unsaved draft":"No changes";
         draftState.ForeColor=HasChanges?Ui.Hex("A34710"):Ui.Dim;
-        stats.Text=surface.SelectionCount>1?$"已选 {surface.SelectionCount:N0} / {m.Points.Length:N0} 点":$"{m.Points.Length:N0} 点    {m.Lines.Count:N0} 边";
+        stats.Text=surface.SelectionCount>1?$"{surface.SelectionCount:N0} / {m.Points.Length:N0} selected":$"{m.Points.Length:N0} pts · {m.Lines.Count:N0} edges";
         zoom.Text=$"{surface.Percent}%";
     }
     private void Notify(string message,bool error)
@@ -195,8 +195,8 @@ internal sealed class MeshEditor:UserControl
     private void CancelEdit()
     {
         if(Saving)return;
-        if(HasChanges&&MessageBox.Show(this,"放弃本次手动修改？图层会恢复到进入编辑前的状态。",
-            "草稿未保存",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+        if(HasChanges&&MessageBox.Show(this,"Discard edits and restore this layer to its previous state?",
+            "Unsaved draft",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
         Cancelled?.Invoke();
     }
     private async Task SaveChanges()
@@ -204,7 +204,7 @@ internal sealed class MeshEditor:UserControl
         if(Saving||!HasChanges||surface.Dragging)return;
         ReleaseOriginal();
         tools.Enabled=surface.Enabled=save.Enabled=cancel.Enabled=false;
-        Notify("正在划分三角面并检查网格…",false);
+        Notify("Triangulating and checking the mesh…",false);
         MeshData? result;
         try
         {
@@ -216,7 +216,7 @@ internal sealed class MeshEditor:UserControl
         {
             tools.Enabled=surface.Enabled=cancel.Enabled=true;
             UpdateView();
-            Notify("校验失败，草稿已保留。"+e.Message,true);
+            Notify("Validation failed. Draft retained."+e.Message,true);
             surface.Focus();
             return;
         }
@@ -247,7 +247,7 @@ internal sealed class MeshEditor:UserControl
             case MeshAction.Fit:case MeshAction.AltFit:surface.Fit();break;
             default:
                 if(key is (Keys.Control|Keys.S) or (Keys.Control|Keys.Shift|Keys.S))
-                    Notify("请先点击「保存修改」或「取消编辑」，再保存工程。",false);
+                    Notify("Click Apply or Cancel before saving the project.",false);
                 else return base.ProcessCmdKey(ref msg,key);
                 break;
         }
@@ -303,7 +303,7 @@ internal sealed class MeshSurface:Control
         PointerWheel.ZoomAtCursor(this,Zoom);
         SetStyle(ControlStyles.UserPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.ResizeRedraw|
             ControlStyles.AllPaintingInWmPaint|ControlStyles.Selectable|ControlStyles.SupportsTransparentBackColor,true);
-        AccessibleName="编辑图层网格";BackColor=Ui.Stage;TabStop=true;
+        AccessibleName="Edit layer mesh";BackColor=Ui.Stage;TabStop=true;
         Draft=new MeshDraft(mesh);
         if(File.Exists(file))
         {
@@ -320,7 +320,7 @@ internal sealed class MeshSurface:Control
         if(!wasSelecting||!Selecting){selected.Clear();}
         StopDrag();
         if(selected.Count==0)
-            Feedback?.Invoke("滚轮缩放    右键或中键平移    按住空格查看原画",false);
+            Feedback?.Invoke("Scroll to zoom    Right or middle drag to pan    Hold Space for art",false);
     }
     private void ClearHover()
     {
@@ -341,7 +341,7 @@ internal sealed class MeshSurface:Control
         if(direction<0&&chain.Count>1)chain.RemoveAt(chain.Count-1);
         else chain.Clear();
         selected.Clear();FinishEdit();
-        Feedback?.Invoke(direction<0?"已撤销上一步。":"已重做。",false);
+        Feedback?.Invoke(direction<0?"Undone.":"Redone.",false);
     }
     private void ResetDensity()
     {
@@ -374,20 +374,20 @@ internal sealed class MeshSurface:Control
         try { targets=mirror?.Expand(ids)??ids; }
         catch(InvalidOperationException e){Feedback?.Invoke(e.Message,true);return;}
         if(targets.Overlaps(Mesh.Locked)){Feedback?.Invoke(MeshTools.LockedMessage,true);return;}
-        if(targets.Count>1&&MessageBox.Show(this,$"将删除 {targets.Count} 个顶点及相连的边。确定删除吗？",
-            "确认批量删除",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
-        Edit(m=>MeshTools.DeleteMany(m,targets),"已删除顶点和相连的边。");
+        if(targets.Count>1&&MessageBox.Show(this,$"Delete {targets.Count} vertices and their edges?",
+            "Delete selected vertices",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+        Edit(m=>MeshTools.DeleteMany(m,targets),"Vertices and edges removed.");
     }
     public void SetSnap(bool on)
     {
         snapping=on;ClearHover();Invalidate();
-        Feedback?.Invoke(on?"自动吸附已开启。按住 Shift 可临时关闭。":"已关闭自动吸附。",false);
+        Feedback?.Invoke(on?"Snap enabled. Hold Shift to pause.":"Snap disabled.",false);
     }
     public void SetMirror(int axis)
     {
         mirror=axis<0?null:new MeshMirror(Mesh.Points,axis,(axis==0?Mesh.Width:Mesh.Height)/2.0);
         chain.Clear();StopDrag();Changed?.Invoke();
-        Feedback?.Invoke(axis<0?"已关闭镜像。":"已开启本层镜像。选中一个点或两个点可设置对称轴。",false);
+        Feedback?.Invoke(axis<0?"Mirror disabled.":"Mirror enabled. Select one or two points to set the axis.",false);
     }
     public void SetAxis()
     {
@@ -395,20 +395,20 @@ internal sealed class MeshSurface:Control
         int axis=mirror.Axis;
         mirror=new MeshMirror(Mesh.Points,axis,selected.Average(i=>Mesh.Points[i][axis]));
         ClearHover();Invalidate();
-        Feedback?.Invoke("已根据选点设置对称轴，切换镜像方向可恢复默认位置。",false);
+        Feedback?.Invoke("Axis set. Change direction to reset it.",false);
     }
     public void ToggleLocks(bool all=false)
     {
         if(Dragging)return;
         if(all&&Mesh.Locked.Count==0)return;
-        if(!all&&selected.Count==0){Feedback?.Invoke("请先选择要锁定或解锁的顶点。",true);return;}
+        if(!all&&selected.Count==0){Feedback?.Invoke("Select vertices to lock or unlock.",true);return;}
         bool release=all||SelectionLocked;
         chain.Clear();
         Edit(m=>{
             if(all)m.Locked.Clear();
             else if(release)m.Locked.ExceptWith(selected);
             else m.Locked.UnionWith(selected);
-        },all?"已解除全部顶点锁定。":release?"已解锁选中的顶点。":"已锁定选点，本次编辑中不能移动或删除。",true);
+        },all?"All vertices unlocked.":release?"Selection unlocked.":"Selection locked against moves and deletions.",true);
     }
     public void SetDensity(int amount)
     {
@@ -423,8 +423,8 @@ internal sealed class MeshSurface:Control
             }
             ApplyDensity(densitySelection,amount);
             int delta=DensityDelta;
-            Feedback?.Invoke(delta==0?"已恢复圈选时的网格。":
-                $"已在选区内{(delta>0?"增加":"减少")} {Math.Abs(delta)} 个点。拖回中间或点击点数可恢复原样。",false);
+            Feedback?.Invoke(delta==0?"Restored the mesh from when you made the selection.":
+                $"{(delta>0?"More":"Fewer")} · {Math.Abs(delta)} vertices. Center the slider or click the count to reset.",false);
         }
         catch(InvalidOperationException e)
         {
@@ -556,14 +556,14 @@ internal sealed class MeshSurface:Control
     private void EndChain(bool closed=false)
     {
         chain.Clear();ClearHover();Invalidate();
-        Feedback?.Invoke(closed?"已闭合轮廓。":"已结束连续绘制。",false);
+        Feedback?.Invoke(closed?"Outline closed.":"Finished drawing.",false);
     }
     public bool CancelSelection()
     {
         if(chain.Count>0){EndChain();return true;}
         if(selected.Count==0)return false;
         selected.Clear();ResetDensity();ClearHover();Invalidate();Changed?.Invoke();
-        Feedback?.Invoke("已取消选择。",false);
+        Feedback?.Invoke("Selection cleared.",false);
         return true;
     }
     private void DrawStep()
@@ -575,22 +575,22 @@ internal sealed class MeshSurface:Control
             if(mode==MeshAction.Connect)
             {
                 if(chain.Count>0)EndChain();
-                else Feedback?.Invoke("请点击已有顶点，或切换到连续加点。",false);
+                else Feedback?.Invoke("Click an existing vertex or switch to Draw chain.",false);
                 return;
             }
             end=Mesh.Points.Length;
-            if(!Edit(m=>MeshTools.DrawPoint(m,mirror,previous,ghost!,nearby),"已添加顶点。"))return;
+            if(!Edit(m=>MeshTools.DrawPoint(m,mirror,previous,ghost!,nearby),"Vertex added."))return;
         }
         else if(previous>=0)
         {
             if(end==previous){EndChain();return;}
             if(Closing(end)&&Mesh.Lines.Contains(new(previous,end))){EndChain(true);return;}
-            if(!Edit(m=>MeshTools.DrawLine(m,mirror,previous,end),"已连接两个顶点。"))return;
+            if(!Edit(m=>MeshTools.DrawLine(m,mirror,previous,end),"Vertices joined."))return;
         }
         if(Closing(end)){EndChain(true);return;}
         chain.Add(end);
         ClearHover();Invalidate();
-        Feedback?.Invoke(chain.Count==1?"已选起点，继续点击绘制。":$"已连接 {chain.Count-1} 段。点击起点闭合，右键结束。",false);
+        Feedback?.Invoke(chain.Count==1?"Start set. Click to continue.":$"{chain.Count-1} segments. Click the start to close or right-click to end.",false);
     }
 
     private void ReportSelection()
@@ -599,12 +599,12 @@ internal sealed class MeshSurface:Control
         Invalidate();Changed?.Invoke();
         if(DensityOnly)
         {
-            Feedback?.Invoke(selected.Count<3?"请圈选至少一个完整三角面。":$"已选 {selected.Count} 个顶点。拖动滑块调整圈内密度。",false);
+            Feedback?.Invoke(selected.Count<3?"Lasso at least one whole triangle.":$"{selected.Count} selected. Drag the slider to adjust density.",false);
             return;
         }
         int locked=selected.Count(Mesh.Locked.Contains);
-        Feedback?.Invoke(locked>0?$"已选 {selected.Count} 个顶点，其中 {locked} 个已锁定。":
-            selected.Count>0?$"已选 {selected.Count} 个顶点。按 {EditorLabel(MeshAction.Lock)} 锁定，按 {EditorLabel(MeshAction.DeleteSelected)} 删除。":"已取消选择。",false);
+        Feedback?.Invoke(locked>0?$"{selected.Count} selected, {locked} locked.":
+            selected.Count>0?$"{selected.Count} selected. {EditorLabel(MeshAction.Lock)} to lock, {EditorLabel(MeshAction.DeleteSelected)} to delete.":"Selection cleared.",false);
     }
     private void StartSelection(MouseEventArgs e)
     {
@@ -666,7 +666,7 @@ internal sealed class MeshSurface:Control
                 MeshTools.Move(m,v,[m.Points[v][0]+dx,m.Points[v][1]+dy]);
             }
             else MeshTools.Translate(m,selected,dx,dy);
-        },$"已移动 {count} 个顶点。",keepSelection:true);
+        },$"Moved {count} vertices.",keepSelection:true);
     }
     protected override void OnMouseDown(MouseEventArgs e)
     {
@@ -687,22 +687,22 @@ internal sealed class MeshSurface:Control
             if(vertex<0)
             {
                 vertex=Mesh.Points.Length;
-                if(!Edit(m=>MeshTools.DrawPoint(m,mirror,-1,ghost!,nearby),"已添加顶点。"))return;
+                if(!Edit(m=>MeshTools.DrawPoint(m,mirror,-1,ghost!,nearby),"Vertex added."))return;
             }
-            else Feedback?.Invoke("已吸附到现有顶点。按住 Shift 可在附近另加点。",false);
+            else Feedback?.Invoke("Snapped to a vertex. Hold Shift to add a separate point.",false);
             selected.Clear();selected.Add(vertex);Changed?.Invoke();Invalidate();
         }
         else if(mode==MeshAction.DeletePoint)
         {
-            if(hover<0)Feedback?.Invoke("请单击要删除的顶点。",false);
+            if(hover<0)Feedback?.Invoke("Click a vertex to delete it.",false);
             else DeleteVertices([hover]);
         }
         else if(nearby is Edge edge)
         {
             bool erase=mode==MeshAction.DeleteEdge;
-            Edit(m=>MeshTools.EditEdge(m,mirror,edge,erase),erase?"已删除连线，两个端点保留。":"已切换两个三角形之间的对角线。");
+            Edit(m=>MeshTools.EditEdge(m,mirror,edge,erase),erase?"Edge removed. Both endpoints retained.":"Diagonal flipped.");
         }
-        else Feedback?.Invoke("请单击要操作的边。",false);
+        else Feedback?.Invoke("Click an edge.",false);
     }
     protected override void OnMouseMove(MouseEventArgs e)
     {

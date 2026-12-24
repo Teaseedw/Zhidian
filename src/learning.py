@@ -86,17 +86,17 @@ def _features(q, triangles):
     """Measure boundary and interior separately, in source-image space."""
     if (len(q) < 10 or len(triangles) < 6 or len(np.unique(triangles)) != len(q)
             or len(np.unique(q, axis=0)) != len(q)):
-        raise ValueError('样本点数不足或包含孤点')
+        raise ValueError('Incomplete sample or isolated points')
     cross = orient(q, triangles)
     if not (np.all(cross > 1e-6) or np.all(cross < -1e-6)):
-        raise ValueError('样本存在翻面或退化面')
+        raise ValueError('Flipped or flat faces')
     edges, counts = edgelist(triangles)
     boundary = counts == 1
     if boundary.sum() < 6 or counts.max() > 2:
-        raise ValueError('无法识别轮廓')
+        raise ValueError('Unknown contour')
     lengths = np.linalg.norm(q[edges[:,1]] - q[edges[:,0]], axis=1)
     if np.min(lengths) < .001:
-        raise ValueError('样本含黏连点')
+        raise ValueError('Coincident vertices')
     rim = float(np.median(lengths[boundary]))
     # Exclude the exterior, middle and inner protection lines from the
     # interior statistic, retaining links from the inner rail to the core.
@@ -118,13 +118,13 @@ def _compare(project, item, profile):
     with project.image(key) as image:
         box = image.getchannel('A').getbbox()
         if not box or max(box[2]-box[0],box[3]-box[1]) < 16:
-            raise ValueError('原画为空或极小')
+            raise ValueError('Art missing or too small')
         extent = np.subtract(box[2:], box[:2])
         slack = np.maximum(2., .04*extent)
         if (np.any(original.min(axis=0) > box[:2]+slack)
                 or np.any(original.max(axis=0) < box[2:]-slack)
                 or np.any(np.ptp(original, axis=0) > 2*extent + 40)):
-            raise ValueError('网格与原画范围不一致')
+            raise ValueError('Mesh and image sizes differ')
         from meshpolicy import layer_options
         from overview import canvas_size
         import layer_scope
@@ -206,13 +206,13 @@ def learn(job, folder, progress):
     """Produce a v1 profile in memory. The desktop owns the Save As operation."""
     sources = job.get('sources')
     if not isinstance(sources, list) or not sources:
-        raise ValueError('请先选择一份或多份已布点的 CMO3 工程。')
+        raise ValueError('Select one or more meshed CMO3 projects.')
     if any(not isinstance(s,str) or not s.strip() or Path(s).suffix.lower() != '.cmo3'
            for s in sources):
-        raise ValueError('测试版只支持已布点的 .cmo3 工程。')
+        raise ValueError('Select meshed .cmo3 projects.')
     base = profiles.from_job(job)
-    profile = profiles.normalize(dict(base, name=job.get('name','个人布点习惯')))
-    progress(0,100,'正在检查参考工程')
+    profile = profiles.normalize(dict(base, name=job.get('name','My style')))
+    progress(0,100,'Checking references')
     seen = set()
     seen_paths = set()
     projects, samples = 0, 0
@@ -221,32 +221,32 @@ def learn(job, folder, progress):
     for index, source in enumerate(sources):
         def report(fraction, message):
             done = int(98*(index+fraction)/len(sources))
-            progress(done,100,f'工程 {index+1}/{len(sources)}  {message}')
-        report(0,'正在读取原图和网格')
+            progress(done,100,f'project {index+1}/{len(sources)}  {message}')
+        report(0,'Reading artwork and mesh')
         try:
             path = Path(source).resolve(strict=True)
             if path in seen_paths:
-                skipped['重复工程'] += 1
+                skipped['Duplicate'] += 1
                 continue
             seen_paths.add(path)
             project = Project(path)
         except (OSError, ValueError, RuntimeError, ArithmeticError, IndexError, KeyError,
                 TypeError, AttributeError, struct.error, zlib.error):
-            skipped['无法读取的工程'] += 1
+            skipped['Unreadable'] += 1
             continue
         try:
             buckets, tokens = _candidates(project)
             if not tokens:
-                skipped['没有可用网格的工程'] += 1
+                skipped['No usable mesh'] += 1
                 continue
             if len(tokens & seen) >= .95*len(tokens):
-                skipped['相同或高度重复的工程'] += 1
+                skipped['Duplicate or near duplicate'] += 1
                 continue
             strata = _strata({k:[r for r in rows if r[1] not in seen]
                                for k,rows in buckets.items()})
             current = defaultdict(list)
             for j, candidates in enumerate(strata):
-                report((j+.2)/len(strata), f'对照原画试布  {j+1}/{len(strata)}')
+                report((j+.2)/len(strata), f'Comparing with artwork  {j+1}/{len(strata)}')
                 for item in candidates:
                     try:
                         kind, example = _compare(project, item, base)
@@ -256,7 +256,7 @@ def learn(job, folder, progress):
                     current[kind].append(example)
                     break
             if not current:
-                skipped['没有完整可比图层的工程'] += 1
+                skipped['No comparable layers'] += 1
                 continue
             seen.update(tokens)
             projects += 1
@@ -265,10 +265,10 @@ def learn(job, folder, progress):
                 samples += len(group)
         finally:
             del project
-    reasons = [f'{key} {n} 份' for key,n in skipped.items()]
+    reasons = [f'{key} {n}  ' for key,n in skipped.items()]
     if not projects:
-        raise ValueError('没有可供学习的图层。请选择保留原图、含手工布点的 CMO3 工程。'
-                         '默认四点层、过小或不完整的网格会跳过。' + '，'.join(reasons))
+        raise ValueError('No samples. Choose hand-meshed CMO3 projects.'
+                         'Keep the original art. Quads, tiny and incomplete meshes are skipped.' + '，'.join(reasons))
     details, lines, warnings = [], [], []
     for kind, label in profiles.CATEGORIES.items():
         groups = per_class.get(kind)
@@ -280,18 +280,18 @@ def learn(job, folder, progress):
             profile['overrides'].setdefault(kind, {}).update(changes)
         details.append(dict(category=kind,label=label,projects=len(groups),samples=n,changes=changes))
         values = '、'.join(f"{_FIELDS[k]['label']} {v:g}" for k,v in changes.items())
-        lines.append(f'{label}（{n} 层）  ' + (values or '保留原参数'))
+        lines.append(f'{label} ({n}  layers)  ' + (values or 'Unchanged'))
     if reasons:
-        warnings.append('已跳过' + '，'.join(reasons) + '。')
+        warnings.append('Skipped' + '，'.join(reasons) + '。')
     if projects < 2 or samples < 12:
-        warnings.append('样本偏少，已减小调整幅度。建议选多个不同角色的手工布点工程。')
+        warnings.append('Limited samples. For better results, try several hand-meshed characters.')
     if not any(d['changes'] for d in details):
-        warnings.append('本次未发现足以调整参数的差异。')
+        warnings.append('No meaningful differences detected.')
     # The link is opaque. No file names, image bytes, mesh data or paths are
     # copied into the portable preset. Starting presets are never modified.
     profile['caseLibrary'] = 'learn-v1-' + uuid.uuid4().hex
     profile = profiles.normalize(profile)
-    message = f'已学习 {projects} 份工程，抽样对照 {samples} 个图层。'
+    message = f'Processed  {projects}  projects, sampled  {samples}  layers.'
     summary = '\n'.join([message, *lines, *warnings])
     progress(100,100,message)
     return dict(profile=profile, message=message, summary=summary, details=details,

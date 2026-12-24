@@ -5,7 +5,7 @@ import inkrail
 from paintmesh import classify, generate, raster, orient, edgelist
 from strokes import candidates, _shoulders
 
-CATEGORIES={**profiles.CATEGORIES,'auto':'自动'}
+CATEGORIES={**profiles.CATEGORIES,'auto':'Auto'}
 def summary(q,t):
     pp=q[t]
     u=pp[:,[1,2,0]]-pp
@@ -26,12 +26,12 @@ def check(mesh, alpha, transform, *, trim_empty=False, uv_map=None):
     q,t,e,k=mesh
     q=rounded(q,transform)
     if len(q)>32767 or len(q)<3 or len(t)==0 or not np.isfinite(q).all():
-        raise ValueError('布点超出可编辑范围，请调低密度')
+        raise ValueError('Too many vertices. Reduce density.')
     if len(np.unique(q,axis=0))!=len(q) or np.min(orient(q,t)) < 1.e-6:
-        raise ValueError('工程精度下有重复点或无效面，请微调密度')
+        raise ValueError('Duplicate points or invalid faces. Adjust density.')
     edges,degree=edgelist(t)
     if degree.max()>2 or len(np.unique(t))!=len(q):
-        raise ValueError('出现重叠连边或孤立点')
+        raise ValueError('Overlapping edges or isolated vertices')
     cov,peak=raster(q,t,alpha)
     if uv_map is not None:
         # Face edges can fall exactly on pixel centers. Test the serialized
@@ -40,7 +40,7 @@ def check(mesh, alpha, transform, *, trim_empty=False, uv_map=None):
         uv=(q@matrix+shift).astype(np.float32).astype(float)
         decoded=(uv-shift)@np.linalg.inv(matrix)
         if np.max(np.abs(decoded-q))>.01 or np.min(orient(decoded,t))<=0:
-            raise ValueError('贴图坐标精度不足，请检查原图和网格')
+            raise ValueError('Insufficient UV precision. Check art and mesh.')
         inkrail.check_rails((decoded,t,e,k),alpha)
         tex,ink=raster(decoded,t,alpha,epsilon=1.e-10)
         cov &= tex
@@ -61,7 +61,7 @@ def check(mesh, alpha, transform, *, trim_empty=False, uv_map=None):
         return check((q[used],faces,np.array(list(kept),dtype=np.int32).reshape(-1,2),
                       np.asarray(list(kept.values()))),alpha,transform,uv_map=uv_map)
     if lost or empty:
-        raise ValueError(f'有 {lost} 个非透明像素中心未覆盖，{empty} 个空面')
+        raise ValueError(f'Found  {lost}  uncovered pixels, {empty}  empty faces')
     inkrail.check_rails((q,t,e,k),alpha)
     stats=summary(q,t)
     stats.update(lost=lost,empty=empty,guides=int(np.sum(k=='guide')))
@@ -76,14 +76,14 @@ def candidate(mesh, alpha, transform, *, trim_empty=True):
     try:
         _validate_intersections(vertices.tolist(),t.tolist())
     except ValueError as exc:
-        raise ValueError('护边在工程精度下发生交叉或重叠') from exc
+        raise ValueError('Crossed or overlapping edges') from exc
     return out,stats
 
 
 def build(im, path, opts, transform=None):
     category=opts.get('category','auto')
     if not isinstance(category,str) or category not in CATEGORIES:
-        raise ValueError("请检查图层类型")
+        raise ValueError("Check layer type")
     profile=profiles.from_job(opts)
     rows=profile['params']['rows']
     scale=opts.get('densityScale',1.)
@@ -91,7 +91,7 @@ def build(im, path, opts, transform=None):
     span=opts.get('paintedSpan')
     alpha=np.asarray(im.getchannel('A'))
     if not alpha.any():
-        raise ValueError("该图层全透明")
+        raise ValueError("Transparent layer")
     errors=[]
     if category in ('auto','stroke'):
         # Use stroke overrides only if the geometry really is an ink curve.
@@ -115,7 +115,7 @@ def build(im, path, opts, transform=None):
             except ValueError as exc:
                 errors.append(str(exc))
         if category=='stroke':
-            raise ValueError('未找到连续且完整覆盖原画的笔画，请尝试自动类型或其他密度')
+            raise ValueError('No continuous stroke. Try Auto or change density.')
     kind=classify(path,category,span)
     if opts.get('identifyOnly'):return None,dict(category=kind)
     cfg=profiles.for_category(profile,kind)
@@ -140,7 +140,7 @@ def build(im, path, opts, transform=None):
             return mesh,stats
         except (ValueError,IndexError,ArithmeticError) as exc:
             errors.append(str(exc))
-    raise ValueError(errors[-1] if errors else '未找到覆盖完整的网格')
+    raise ValueError(errors[-1] if errors else 'Incomplete mesh coverage')
 
 
 def _clip_inside(points, segments, clearance=0.):
@@ -154,7 +154,7 @@ def _clip_inside(points, segments, clearance=0.):
             inside^=((y>b)!=(y>d)) & (x < a+(y-b)*(u/v))
         if clearance:
             den=u*u+v*v
-            if den==0:raise ValueError('原裁切边界有重合点')
+            if den==0:raise ValueError('Repeated crop vertex')
             s=np.clip(((x-a)*u+(y-b)*v)/den,0.,1.)
             near|=(x-a-s*u)**2+(y-b-s*v)**2 < clearance**2
     return inside & ~near
@@ -167,11 +167,11 @@ def refine_cutout(im, source, generated, transform, pins=()):
     from _native_mesh import _validate_intersections
     old,faces=source
     if any(type(i)!=int or not 0<=i<len(old) for i in pins) or len(set(pins))!=len(pins):
-        raise ValueError('胶水顶点编号无效')
+        raise ValueError('Invalid glue index')
     _validate_intersections(old.tolist(),faces.tolist())
     edges,count=edgelist(faces)
     rim=edges[count==1]
-    if not len(rim) or count.max()>2:raise ValueError('原裁切边界无效')
+    if not len(rim) or count.max()>2:raise ValueError('Invalid crop boundary')
     # Use a canonical order so repeated applications (including reordered
     # source triangles after a save) feed exactly the same constraints.
     fixed=np.union1d(rim.ravel(),np.asarray(pins,dtype=int))
@@ -186,17 +186,17 @@ def refine_cutout(im, source, generated, transform, pins=()):
     points=points[cKDTree(fixed).query(points)[0]>max(.3,.28*pitch)]
     points=points[_clip_inside(points,segments,max(.15,.10*pitch))]
     vertices=np.vstack([fixed,points])
-    if len(vertices)>32767:raise ValueError('布点超出可编辑范围，请调低密度')
+    if len(vertices)>32767:raise ValueError('Too many vertices. Reduce density.')
     data=triangle.triangulate(dict(vertices=vertices,segments=boundary.astype(np.int32)),'pQ')
     if 'triangles' not in data or not np.array_equal(data['vertices'],vertices):
-        raise ValueError('无法保留原裁切边界')
+        raise ValueError('Cannot preserve crop')
     t=data['triangles']
     t=t[_clip_inside(vertices[t].mean(axis=1),segments)]
-    if not len(t):raise ValueError('原裁切范围内没有可用三角形')
+    if not len(t):raise ValueError('No usable faces in crop')
     alpha=np.asarray(im.getchannel('A'))
     mesh,stats=candidate((vertices,t,boundary,np.full(len(boundary),'outer')),alpha,transform)
     q,t=mesh[:2]
     edges,count=edgelist(t)
     if not np.array_equal(q[:len(fixed)],rounded(fixed,transform)) or not np.array_equal(edges[count==1],boundary):
-        raise ValueError('裁切边界或胶水点发生变化，保留原网格')
+        raise ValueError('Crop or glue changed. Keeping original.')
     return mesh,stats

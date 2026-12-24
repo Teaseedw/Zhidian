@@ -41,7 +41,7 @@ class TransferTests(unittest.TestCase):
         self.folder=Path(self.tmp.name)
         p=self.p=Project.__new__(Project)
         p.items=[dict(id=k,path=k,name=k,points=4,clips=[],canUnlock=k in ('rig','glue'),
-                      safe=False,reason='胶水' if k=='glue' else '保护',glued=k=='glue') for k in ['rig','glue','readonly']]
+                      safe=False,reason='glue' if k=='glue' else '保护',glued=k=='glue') for k in ['rig','glue','readonly']]
         p._records={k:dict(reason='保护',size=(40,40),affine=None) for k in ['rig','glue','readonly']}
         self.im=Image.new('RGBA',(40,40))
         self.im.paste((255,255,255,255),(5,4,11,34))
@@ -72,7 +72,7 @@ class TransferTests(unittest.TestCase):
     def test_automatic_threshold_inclusive_and_padding(self):
         self.assertEqual(paint_size(self.im),30)
         self.assertEqual(paint_size(Image.new('RGBA',(512,512))),0)
-        with self.assertRaisesRegex(ValueError,'小图层'):
+        with self.assertRaisesRegex(ValueError,'Small layer'):
             self.run_job(minLayerSize=30)
         result=self.run_job(minLayerSize=29)
         self.assertEqual(list(result['completedMeshes']),['rig'])
@@ -197,14 +197,14 @@ class TransferTests(unittest.TestCase):
             preview()
             preview(session='another')
             self.assertEqual((load.call_count,plan.call_count),(3,3))
-        with self.assertRaisesRegex(ValueError,'仅接受'):
+        with self.assertRaisesRegex(ValueError,'only accepts'):
             mesh.run(dict(action='save'),self.folder,cache)
 
     def test_drawn_graph_must_be_validated_before_staging(self):
         data=dict(width=40,height=40,triangles=[],points=[[4,3],[12,3],[12,35],[4,35]],
                   segments=[[0,1],[1,2],[2,3],[3,0],[1,3]])
         opts=dict(ids=['rig'],unlockedIds=['rig'],manualMeshes={'rig':data})
-        with self.assertRaisesRegex(ValueError,'先保存修改'):
+        with self.assertRaisesRegex(ValueError,'Apply'):
             self.run_job(**opts)
         result=self.run_job(action='validate',**opts)
         self.assertNotIn('segments',result['mesh'])
@@ -216,7 +216,7 @@ class TransferTests(unittest.TestCase):
         self.im.paste('white',(20,10,30,20))
         graph=dict(width=40,height=40,triangles=[],points=[[4,3],[12,3],[12,35],[4,35]],
                    segments=[[0,1],[1,2],[2,3],[3,0]])
-        with self.assertRaisesRegex(ValueError,'未覆盖'):
+        with self.assertRaisesRegex(ValueError,'cover'):
             self.run_job(action='validate',ids=['rig'],unlockedIds=['rig'],manualMeshes={'rig':graph})
 
     def test_shared_texture_does_not_expand_into_sibling(self):
@@ -256,7 +256,7 @@ class TransferTests(unittest.TestCase):
         np.testing.assert_array_equal(cover>0,np.asarray(mask.getchannel('A'))>0)
 
     def test_unselected_unlock_rejected(self):
-        with self.assertRaisesRegex(ValueError,'本次选中'):
+        with self.assertRaisesRegex(ValueError,'selected layers'):
             self.run_job(ids=['rig'],unlockedIds=['glue'])
         with self.assertRaisesRegex(ValueError,'保护'):
             self.run_job(unlockedIds=[])

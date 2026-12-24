@@ -5,7 +5,7 @@ import numpy as np
 
 def cutoff_value(value):
     if type(value) is not int or not 0 <= value <= 254:
-        raise ValueError('Alpha 阈值须为 0 至 254 的整数')
+        raise ValueError('Alpha  threshold must be  0  to  254  (integer)')
     return value
 
 
@@ -15,7 +15,7 @@ def active_image(image, threshold):
         return image
     alpha=image.getchannel('A')
     if alpha.getextrema()[1] <= threshold:
-        raise ValueError(f'整层 Alpha 均不超过 {threshold}，保留原网格')
+        raise ValueError(f'Layer  Alpha  at most  {threshold}. Keeping original.')
     filtered=image.copy()
     filtered.putalpha(alpha.point([0 if i<=threshold else i for i in range(256)]))
     return filtered
@@ -25,13 +25,13 @@ def layer_options(image, affine, canvas, strength, size_contrast=1.):
     """Measure painted area and length in the model's canvas frame."""
     width,height=canvas
     if min(width,height)<=0:
-        raise ValueError('无法读取画布尺寸')
+        raise ValueError('Invalid canvas size')
     alpha=image.getchannel('A')
     transform=np.eye(2) if affine is None else affine[:2]
     area=np.count_nonzero(np.asarray(alpha))*abs(float(np.linalg.det(transform)))
     ratio=area/(width*height)
     if not math.isfinite(ratio) or ratio<=0:
-        raise ValueError('无法计算有效图层面积')
+        raise ValueError('Invalid layer area')
     x,y,u,v=alpha.getbbox()
     span=max(np.array([u-x,v-y])*np.linalg.norm(transform,axis=1))/max(width,height)
     low=max(.18,min(1.,(ratio/.05)**(1./3.)))

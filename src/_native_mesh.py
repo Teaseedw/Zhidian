@@ -138,7 +138,7 @@ def _source_weights(old, triangles, new):
     boundary=[(a,b,j) for j,t in enumerate(triangles) for a,b in zip(t,t[1:]+t[:1])
               if uses[tuple(sorted((a,b)))]==1]
     if not boundary:
-        raise ValueError("原网格没有独立边界，无法迁移关键形")
+        raise ValueError("Cannot transfer keyforms without a mesh boundary.")
     start,end,adj=np.asarray(boundary).T
     delta=xy[end]-xy[start]
     length2=(delta*delta).sum(axis=1)
@@ -199,7 +199,7 @@ def _check_morph_links(model, base, forms):
     ids={guid(f(f(f(k,"super"),"super"),"guid")) for k in forms}
     if None in ids or len(ids)!=len(forms) or any(
             guid(f(model.resolve(m),"keyformGuid")) not in ids for m in morph):
-        raise ValueError("混合形状引用了未知关键形，无法安全重布")
+        raise ValueError("Unknown blend shape keyform.")
 
 
 def mesh_forms(model, mesh):
@@ -215,11 +215,11 @@ def mesh_forms(model, mesh):
         for name in ('normalExtendedKeyforms','morphTargetExtendedKeyforms'):
             group=f(ext,name)
             if group is None or int(group.get('count','-1'))!=len(group):
-                raise ValueError("扩展关键形列表不完整")
+                raise ValueError("Incomplete extended keyform list.")
             for ref in group:
                 form=model.resolve(ref)
                 if form.tag!='CArtMeshForm' or f(form,'positions') is None:
-                    raise ValueError("无法识别扩展关键形")
+                    raise ValueError("Unknown extended keyform.")
                 if form not in seen:
                     seen.add(form)
                     result.append(form)
@@ -234,7 +234,7 @@ def path_controllers(model,extensions):
         if e.tag=='CTopologyObserverExtension':
             watchers=f(e,'observers')
             if watchers is None or str(len(watchers))!=watchers.get('count'):
-                raise ValueError('变形路径观察列表不完整')
+                raise ValueError('Incomplete path observers.')
             nodes=map(model.resolve,watchers)
         elif e.tag=='CControllerExtension':
             nodes=[e]
@@ -242,7 +242,7 @@ def path_controllers(model,extensions):
             continue
         for c in nodes:
             if c.tag!='CControllerExtension':
-                raise ValueError('存在尚不支持的顶点绑定，保留原网格')
+                raise ValueError('Unsupported vertex binding. Original mesh kept.')
             if c not in found:found.append(c)
     return found
 
@@ -256,7 +256,7 @@ def _rebind(model,mesh,controllers,old,old_ids,new,tris,uids,forms):
     changes=[]
     shared=set()
     def require(ok):
-        if not ok:raise ValueError('变形路径的绑定数据不完整或类型不支持，已保留原网格')
+        if not ok:raise ValueError('Incomplete or unsupported path binding. Original mesh kept.')
     def vector(node):
         return np.array([float(f(node,k).text) for k in 'xy'])
     def stamp(node,value):
@@ -349,7 +349,7 @@ def check_extensions(model, extensions):
     for ext in extensions:
         if ext.tag not in {'CEditableMeshExtension','CTextureInputExtension','CMeshGeneratorExtension',
                            'CExtendedInterpolationExtension','CTopologyObserverExtension','CControllerExtension'}:
-            raise ValueError("存在尚不支持的顶点绑定，保留原网格")
+            raise ValueError("Unsupported vertex binding. Original mesh kept.")
     return path_controllers(model,extensions)
 
 
@@ -370,7 +370,7 @@ def replace_mesh(model, cmd, *, dry_run=False):
             target = field(glue, name)
             if target is not None and target.get("uuid") == guid:
                 if cmd.get("keepGlue") is not True:
-                    raise ValueError("此层有胶水，需先确认解除保护")
+                    raise ValueError("Confirm unlocking this glued layer.")
                 pairs_uid = _array(field(glue, "bindVertexUids"), 2, int)
                 bound.update(pair[offset] for pair in pairs_uid)
     edits = [field(e, "editableMesh") for e in extensions if e.tag == "CEditableMeshExtension"]
@@ -416,12 +416,12 @@ def replace_mesh(model, cmd, *, dry_run=False):
         for index,(uid,) in enumerate(old_ids):
             if uid not in bound:continue
             if old[index] not in by_point:
-                raise ValueError("胶水连接点已移动或删除，请保留原连接点")
+                raise ValueError("Keep original glue anchors.")
             dest=by_point[old[index]]
             held[dest]=index
             uv[dest]=old_uv[index]
         if len(held)!=len(bound):
-            raise ValueError("胶水引用的原顶点不存在")
+            raise ValueError("Missing original glue vertex.")
 
     # Collect all mutations before committing. Every unchanged keyform attribute,
     # binding, form GUID, drawable setting and texture link stays on its original node.
@@ -463,7 +463,7 @@ def replace_mesh(model, cmd, *, dry_run=False):
             before,after=directions(original,old_tris),directions(moved,tris)
             if (before[0] and np.all(before==before[0]) and np.any(after!=before[0])) or (
                     before.any() and not after.any()):
-                raise ValueError("迁移后关键形翻面或退化，请调整密度或手动修点")
+                raise ValueError("Keyform collapsed or flipped. Adjust density or edit vertices.")
         if held:
             moved=list(moved)
             for j,index in held.items():moved[j]=original[index]
@@ -482,7 +482,7 @@ def replace_mesh(model, cmd, *, dry_run=False):
         try:
             updates,shared=_rebind(model,mesh,controls,old,old_ids,new,tris,uids,forms)
         except (KeyError,AttributeError,TypeError,IndexError,ArithmeticError) as e:
-            raise ValueError("变形路径数据不完整，已保留原网格") from e
+            raise ValueError("Incomplete path data. Original mesh kept.") from e
     for form,moved in poses:stage(form,"positions",moved)
     stage(mesh, "positions", new)
     stage(mesh, "indices", tris)

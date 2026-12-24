@@ -9,9 +9,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <ApplicationIcon>woven.ico</ApplicationIcon>
-    <AssemblyName>织点</AssemblyName>
+    <AssemblyName>Zhidian</AssemblyName>
     <RootNamespace>PointStudio</RootNamespace>
-    <Product>织点 测试版 · CMO3 离线布点</Product>
+    <Product>Zhidian Beta · Offline CMO3 meshing</Product>
     <Version>0.3.4</Version>
     <InformationalVersion>v$(Version)</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>

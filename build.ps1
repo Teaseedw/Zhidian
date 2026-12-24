@@ -43,7 +43,7 @@ try {
     foreach ($item in $sources) {
         Copy-Item -LiteralPath (Join-Path $work $item[0]) -Destination "$out/notices" -Force
     }
-    Copy-Item -LiteralPath '更新日志.txt'  -Destination $out
+    Copy-Item -LiteralPath 'Changelog.txt'  -Destination $out
     Copy-Item -LiteralPath 'LICENSE' -Destination $out
     Write-Output $out
 }

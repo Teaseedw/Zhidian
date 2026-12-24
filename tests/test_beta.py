@@ -40,9 +40,9 @@ class BetaTests(unittest.TestCase):
 
     def test_retired_actions(self):
         for action in ("masks", "runtime"):
-            with self.subTest(action=action), self.assertRaisesRegex(ValueError, "不支持"):
+            with self.subTest(action=action), self.assertRaisesRegex(ValueError, "Unsupported"):
                 mesh.run(dict(action=action), self.folder)
-        with self.assertRaisesRegex(ValueError, "剪贴"):
+        with self.assertRaisesRegex(ValueError, "clips"):
             mesh.run(dict(action="save", clipEdits={"layer":[]}), self.folder)
 
     def test_clipping_is_read_only_and_verified(self):
@@ -63,7 +63,7 @@ class BetaTests(unittest.TestCase):
         verify = project.save.call_args.kwargs["verify_extra"]
         verify(doc)
         doc.by_guid["a"].find("super/clipGuidList").clear()
-        with self.assertRaisesRegex(ValueError, "蒙版"):
+        with self.assertRaisesRegex(ValueError, "Mask"):
             verify(doc)
 
 

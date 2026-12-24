@@ -76,16 +76,16 @@ def _group(rows,descs):
                 mate=index^1
                 if mate>=len(keys):mate=index-1
                 result[k]=dict(box=a['box'],partner=keys[mate],leader=min(keys),
-                               flipped=bool(index%2),kind='水平镜像',axis=a['axis'])
+                               flipped=bool(index%2),kind='Mirror pair',axis=a['axis'])
             elif twins:
                 other=twins[index%len(twins)]
                 leader=min(keys+twins)
                 result[k]=dict(box=a['box'],partner=other,leader=leader,
                                flipped=a['normal']!=descs[leader]['normal'],
-                               kind='水平镜像',axis='y' if a['axis']=='y' and a['exact'] else '')
+                               kind='Mirror pair',axis='y' if a['axis']=='y' and a['exact'] else '')
             elif a['axis']:
                 result[k]=dict(box=a['box'],axis=a['axis'],exact=a['exact'],
-                               kind={'xy':'双轴对称','y':'上下对称','x':'左右对称'}[a['axis']])
+                               kind={'xy':'Both axes','y':'Top / bottom','x':'Left / right'}[a['axis']])
     return result
 
 def _cache(project,folder):
@@ -207,11 +207,11 @@ def _joint_faces(project,working,targets,axes=""):
             reflected=q.copy()
             reflected[:,dim]=q[:,dim].min()+q[:,dim].max()-q[:,dim]
             error,mate=tree.query(reflected)
-            if error.max()>.002:raise ValueError('镜像配对精度不足')
+            if error.max()>.002:raise ValueError('Mirror precision too low')
             twins=[faces.get(tuple(f)) for f in np.sort(mate[t],axis=1)]
-            if None in twins:raise ValueError('缺少对应的镜像面')
+            if None in twins:raise ValueError('Missing mirrored face')
             keep &= keep[twins]
-    if not keep.any():raise ValueError('无法保留有效镜像面')
+    if not keep.any():raise ValueError('Cannot preserve mirrored face')
     used,inv=np.unique(t[keep].reshape(-1),return_inverse=True)
     faces=inv.reshape(-1,3).astype(np.int32)
     tags={tuple(sorted(edge)):role for edge,role in zip(edges,labels)}
@@ -240,7 +240,7 @@ def _pair(project,lookup,plan,key,image,opts,pending_pairs):
         b=dict(b,box=other.getchannel('A').getbbox())
     pixels=_ink(image,a['box'])
     if not np.array_equal(pixels[:,::-1],_ink(other,b['box'])):
-        raise ValueError('镜像层贴图发生变化，请重新打开工程')
+        raise ValueError('Texture changed. Reopen project.')
     mirror=a['flipped']
     if mirror:pixels=pixels[:,::-1].copy()
     art=Image.fromarray(pixels)
@@ -271,7 +271,7 @@ def _pair(project,lookup,plan,key,image,opts,pending_pairs):
                 gen=_reflect(working,box,flipped)
                 actual,extra=weave.check(gen,alpha,rec['affine'],uv_map=_uv(rec))
                 if np.max(abs(actual[0]-gen[0]))>.002:
-                    raise ValueError('镜像坐标精度不足')
+                    raise ValueError('Mirror precision too low')
                 if target==peer:
                     peer_mesh,peer_stats=gen,{**details,**extra}
             # Both recipients passed their own coverage and UV checks above.
@@ -283,18 +283,18 @@ def _pair(project,lookup,plan,key,image,opts,pending_pairs):
             return gen,details
         except ValueError:
             continue
-    raise ValueError('镜像网格在写入精度下未通过覆盖校验，请调整密度')
+    raise ValueError('Mirror coverage failed. Adjust density.')
 
 def _forced(project,lookup,k,im,opts,mode):
     """Skip appearance classification but never skip export checks."""
     from PIL import Image
     rec=project._records[k]
     if rec.get('cutout'):
-        raise ValueError('共享贴图裁切网格不能强制对称，请保留原边界')
+        raise ValueError('Shared crops require original boundary')
     axis=('','x','y','xy')[mode]
-    name=('','左右','上下','双轴')[mode]
+    name=('','left/right','top/bottom','both axes')[mode]
     box=im.getchannel('A').getbbox()
-    if box is None:raise ValueError('图层全透明')
+    if box is None:raise ValueError('Transparent layer')
     # Use real source coordinates for the axis, excluding transparent padding.
     # Try both original halves first. For slightly different outlines, fit
     # the contact on common paint, then verify against the *entire* original.
@@ -315,16 +315,16 @@ def _forced(project,lookup,k,im,opts,mode):
             proto,details=weave.build(art,lookup[k]['path'],cfg,rec['affine'])
             mesh,extra=_self(proto,im,rec['affine'],axis,box,_uv(rec),cfg,details['category'])
             details.update(extra)
-            details['type']+=' · 强制'+name+'对称'
+            details['type']+=' · Forced '+name+' symmetry'
             return mesh,details
         except (ValueError,ArithmeticError,RuntimeError,IndexError) as reason:
             last=str(reason)
-    raise ValueError('强制'+name+'对称未通过覆盖或几何检查。可调整方向或 Alpha 阈值。'+last)
+    raise ValueError('Forced '+name+' symmetry check failed. Adjust axis or  Alpha  threshold.'+last)
 
 
 def generate(project,lookup,plan,k,im,opts,pending_pairs=None):
     mode=opts.get('profile',{}).get('params',{}).get('symmetryMode',opts.get('symmetryMode',0))
-    if type(mode)!=int or mode not in range(5):raise ValueError('不支持此对称模式')
+    if type(mode)!=int or mode not in range(5):raise ValueError('Unsupported symmetry')
     if 1<=mode<=3:return _forced(project,lookup,k,im,opts,mode)
     if mode==4:plan={}
     rec=project._records[k]
@@ -332,7 +332,7 @@ def generate(project,lookup,plan,k,im,opts,pending_pairs=None):
     info=plan.get(k)
     if info and info.get('partner'):
         m,s=_pair(project,lookup,plan,k,im,opts,pending_pairs)
-        s['type']+=' · 水平镜像'
+        s['type']+=' · Mirror pair'
         return m,s
     if mode==0 and opts.get('alphaThreshold') and not rec.get('cutout'):
         # Re-evaluate the axis after removing faint outliers. Cross-layer
@@ -344,7 +344,7 @@ def generate(project,lookup,plan,k,im,opts,pending_pairs=None):
         import layer_scope
         m,extra=layer_scope.refine(im,project.original(k),m,affine,rec.get('gluePins',()))
         s.update(extra)
-        s['type']+=' · 保留裁切'
+        s['type']+=' · Keep crop'
     elif info:
         try:
             m,extra=_self(m,im,affine,info['axis'],info['box'],_uv(rec),opts,s['category'])

@@ -4,7 +4,7 @@ internal static class WindowPlacement
 {
     public static void Track(Form form,string name)
     {
-        string folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Zhidian");
+        string folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Zhidian-EN");
         string path=Path.Combine(folder,name+".position");
         var timer=new System.Windows.Forms.Timer{Interval=400};
         bool ready=false;

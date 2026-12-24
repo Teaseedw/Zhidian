@@ -76,19 +76,19 @@ def _half(mesh, axis, center, side, gap, fill_blank):
         if a in mapping and b in mapping and mapping[a]!=mapping[b]:
             constraints[tuple(sorted((mapping[a],mapping[b])))]=kind
     if len(points)<3:
-        raise ValueError('对称区域内顶点不足')
+        raise ValueError('Insufficient symmetry points')
     args=dict(vertices=np.asarray(points,dtype=float))
     if constraints:
         args['segments']=np.array(list(constraints),dtype=np.int32)
     data=triangle.triangulate(args,'pcQ' if constraints else 'cQ')
     if 'triangles' not in data:
-        raise ValueError('无法划分对称区域')
+        raise ValueError('Cannot split region')
     points=data['vertices']
     faces=data['triangles']
     face_area=orient(points,faces)
     faces=faces[face_area>1.e-6]
     if not len(faces):
-        raise ValueError('对称区域没有完整三角形')
+        raise ValueError('No complete symmetric faces')
     return points,faces,constraints
 
 
@@ -172,7 +172,7 @@ def _mirror(half,alpha,transform,axis,center,uv_map,other=None):
         ink=np.minimum(ink,tex)
     keep=np.all(ink.reshape(copies,-1)>0,axis=0)
     if not keep.any():
-        raise ValueError('对称区域没有有效着色面')
+        raise ValueError('No visible symmetric faces')
     used,inv=np.unique(t[np.tile(keep,copies)].reshape(-1),return_inverse=True)
     q=q[used]
     t=inv.reshape(-1,3).astype(np.int32)
@@ -202,7 +202,7 @@ def _mirror(half,alpha,transform,axis,center,uv_map,other=None):
 def symmetric(mesh,im,transform,axis,center,*,uv_map=None,fill_blank=True):
     """Use x for left-right, y for top-bottom. Center is in image-edge pixels."""
     if axis not in ('x','y') or not np.isfinite(center):
-        raise ValueError('无效的对称轴')
+        raise ValueError('Invalid axis')
     axis=int(axis=='y')
     alpha=np.asarray(im.getchannel('A'))
     best=None
@@ -221,13 +221,13 @@ def symmetric(mesh,im,transform,axis,center,*,uv_map=None,fill_blank=True):
             break
     if best is not None:
         return best[1]
-    raise ValueError('无法在保持覆盖的同时生成对称网格')
+    raise ValueError('Cannot preserve coverage with symmetry')
 
 
 def symmetric_both(mesh, im, transform, center_x, center_y, *, uv_map=None, fill_blank=True):
     """Make all four quadrants from a single triangulation."""
     if not np.isfinite([center_x,center_y]).all():
-        raise ValueError('无效的对称中心')
+        raise ValueError('Invalid center')
     alpha=np.asarray(im.getchannel('A'))
     best=None
     for gap in (.34,.52,.21,0.):
@@ -251,4 +251,4 @@ def symmetric_both(mesh, im, transform, center_x, center_y, *, uv_map=None, fill
             break
     if best is not None:
         return best[1]
-    raise ValueError('无法在保持覆盖的同时生成双轴对称网格')
+    raise ValueError('Cannot preserve both axes')

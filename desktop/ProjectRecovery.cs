@@ -3,24 +3,24 @@ namespace PointStudio;
 internal sealed class RecoveryChoice:DeskDialog
 {
     public RecoveryChoice(RecoverySnapshot snapshot,int unlock,int glued)
-        :base("恢复未保存的网格",534,223+(unlock+glued>0?56:0))
+        :base("Recover unsaved meshes",534,223+(unlock+glued>0?56:0))
     {
         int hand=snapshot.Layers.Count(e=>e.Manual);
         LabelAt(Path.GetFileName(snapshot.Source),20,12,494,32,11,true);
-        LabelAt($"上次暂存  {snapshot.SavedUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss}",20,45,494,24,9,false,Ui.Dim);
-        LabelAt($"手动修改 {hand} 层    批量布点 {snapshot.Layers.Length-hand} 层",20,72,494,28,10,true,Ui.Teal);
-        LabelAt("恢复后可继续编辑，点击「保存工程」才会写入文件。\r\n取消打开会保留暂存。删除暂存会直接打开原工程，无法撤销。",20,103,494,53);
+        LabelAt($"Last saved locally  {snapshot.SavedUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss}",20,45,494,24,9,false,Ui.Dim);
+        LabelAt($"Manual edits on {hand} layers    Auto meshes on {snapshot.Layers.Length-hand} layers",20,72,494,28,10,true,Ui.Teal);
+        LabelAt("Review and edit, then click Save project to write changes.\r\nCancel keeps the recovery file. Delete opens the original and permanently discards recovered changes.",20,103,494,53);
         int y=168;
         if(unlock+glued>0)
         {
-            var warning=unlock>0?$"恢复将重新解除 {unlock} 层的保护。":"";
-            if(glued>0)warning+=$"\r\n包含 {glued} 个胶水层，保存可能改变胶水权重和接缝变形。";
+            var warning=unlock>0?$"Recovery will unlock {unlock} layers.":"";
+            if(glued>0)warning+=$"\r\nIncludes {glued} glued layers. Saving may affect glue weights and seam deformation.";
             LabelAt(warning.Trim(),20,157,494,53,9,false,Ui.Hex("AC3325"));
             y+=56;
         }
-        var resume=Place(new ActionButton("恢复网格",Tone.Primary){DialogResult=DialogResult.Yes},392,y,122,36);
-        var cancel=Place(new ActionButton("取消打开"){DialogResult=DialogResult.Cancel},279,y,104,36);
-        Place(new ActionButton("删除暂存"){DialogResult=DialogResult.No},20,y,104,36);
+        var resume=Place(new ActionButton("Recover",Tone.Primary){DialogResult=DialogResult.Yes},392,y,122,36);
+        var cancel=Place(new ActionButton("Cancel"){DialogResult=DialogResult.Cancel},279,y,104,36);
+        Place(new ActionButton("Delete"){DialogResult=DialogResult.No},20,y,104,36);
         CancelButton=cancel;
         ActiveControl=glued>0?cancel:resume;
         AcceptButton=glued>0?cancel:resume;
@@ -68,9 +68,9 @@ internal sealed partial class Studio
         }
         catch(Exception ex)
         {
-            var note=snapshot.Length>0?"最新修改只保留在本窗口，请在退出前保存工程。":
-                "旧暂存可能仍在，下次打开时请核对恢复时间。";
-            MessageBox.Show(this,note+"\r\n请检查暂存目录的写入权限和磁盘空间。\r\n"+MeshRecovery.Folder+"\r\n"+ex.Message,"无法更新自动暂存",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+            var note=snapshot.Length>0?"Latest changes are only in memory. Save the project before closing.":
+                "Older recovery data may remain. Check the timestamp when reopening.";
+            MessageBox.Show(this,note+"\r\nCheck disk space and recovery folder permissions.\r\n"+MeshRecovery.Folder+"\r\n"+ex.Message,"Cannot update recovery file",MessageBoxButtons.OK,MessageBoxIcon.Warning);
         }
     }
 
@@ -96,7 +96,7 @@ internal sealed partial class Studio
                     {
                         if(!lookup.TryGetValue(entry.Id,out var row)||row.Width!=entry.Mesh.Width||
                             row.Height!=entry.Mesh.Height||!row.Safe&&!row.CanUnlock)
-                            throw new InvalidDataException("图层、尺寸或保护状态与暂存时不一致。");
+                            throw new InvalidDataException("Layers, dimensions or protection settings differ from the recovery file.");
                         if(!row.Safe)unlock++;
                         if(row.Glued)glued++;
                     }
@@ -108,9 +108,9 @@ internal sealed partial class Studio
             }
             catch(Exception ex) when(ex is InvalidDataException or System.Text.Json.JsonException)
             {
-                var answer=MessageBox.Show(this,ex.Message+"\r\n\r\n为避免套用错误的网格，未恢复任何图层。"+
-                    "\r\n是否删除旧暂存并继续打开？选「否」保留旧文件，本次打开不自动暂存。",
-                    "无法恢复网格",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2);
+                var answer=MessageBox.Show(this,ex.Message+"\r\n\r\nRecovery stopped to avoid applying an incorrect mesh. No changes made."+
+                    "\r\nDelete the old recovery file and continue? No keeps it and turns off recovery for this session.",
+                    "Cannot recover meshes",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2);
                 if(answer!=DialogResult.Yes)return new(null,[]);
                 store.Clear();snapshot=null;
             }
@@ -119,8 +119,8 @@ internal sealed partial class Studio
         }
         catch(Exception ex)
         {
-            MessageBox.Show(this,ex.Message+"\r\n本次打开不自动暂存，请及时保存工程。",
-                "自动暂存不可用",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+            MessageBox.Show(this,ex.Message+"\r\nRecovery is off for this session. Save your project regularly.",
+                "Recovery unavailable",MessageBoxButtons.OK,MessageBoxIcon.Warning);
             return new(null,[]);
         }
         finally

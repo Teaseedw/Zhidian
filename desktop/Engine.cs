@@ -29,11 +29,11 @@ internal sealed class Layer
     public string? MirrorOf { get; set; }
     [JsonIgnore] public bool Paired => !string.IsNullOrWhiteSpace(MirrorOf);
     [JsonIgnore] public bool Symmetric => Paired || !string.IsNullOrWhiteSpace(Symmetry);
-    [JsonIgnore] public string SymmetryLabel => string.IsNullOrWhiteSpace(Symmetry) && Paired ? "水平镜像" : Symmetry ?? "";
-    [JsonIgnore] public string SymmetryTitle => Paired ? $"{SymmetryLabel}  ·  对应 {MirrorOf}" : SymmetryLabel;
+    [JsonIgnore] public string SymmetryLabel => string.IsNullOrWhiteSpace(Symmetry) && Paired ? "Horizontal mirror" : Symmetry ?? "";
+    [JsonIgnore] public string SymmetryTitle => Paired ? $"{SymmetryLabel}  ·  matches {MirrorOf}" : SymmetryLabel;
     [JsonIgnore] public string SymmetryHint => !Symmetric ? "" :
-        "识别到"+SymmetryTitle+"\r\n"+(Paired?"两层自动布点参数一致时才会镜像。\r\n":"")+
-        "自动对称布点不会覆盖手动或已另存的网格。";
+        "Detected "+SymmetryTitle+"\r\n"+(Paired?"Mirroring requires identical settings.\r\n":"")+
+        "Manual and saved meshes stay unchanged.";
     [JsonIgnore] public bool Unlocked => CanUnlock && Safe;
     public bool Default { get; set; }
     public string Reason { get; set; } = "";
@@ -125,7 +125,7 @@ internal static class Engine
             psi.ArgumentList.Add(job??"--preview-worker");
             psi.Environment["PYTHONUTF8"]="1";
             psi.Environment["PYTHONIOENCODING"]="utf-8";
-            process=Process.Start(psi)??throw new InvalidOperationException("无法启动本地布点引擎。");
+            process=Process.Start(psi)??throw new InvalidOperationException("Cannot start mesh engine.");
             stderr=process.StandardError.ReadToEndAsync();
         }
         private void Kill()
@@ -153,11 +153,11 @@ internal static class Engine
             }
             await process.WaitForExitAsync().ConfigureAwait(false);
             cancel.ThrowIfCancellationRequested();
-            if(interactive)throw new EndOfStreamException("预览进程已退出。");
+            if(interactive)throw new EndOfStreamException("Preview process closed.");
             if(!File.Exists(Path.Combine(Path.GetDirectoryName(job)!,"result.json")))
             {
                 var log=(await stderr.ConfigureAwait(false)).Trim();
-                throw new InvalidDataException($"引擎未返回结果（退出码 {process.ExitCode}）。"+
+                throw new InvalidDataException($"No engine response (exit {process.ExitCode})."+
                     (log.Length>0?Environment.NewLine+log.Substring(Math.Max(log.Length-800,0)):""));
             }
             return process.ExitCode;
@@ -221,7 +221,7 @@ internal static class Engine
     {
         var exe = Path.Combine(AppContext.BaseDirectory, "engine", "mesh.exe");
         if (!File.Exists(exe))
-            throw new FileNotFoundException("找不到 engine\\mesh.exe。请完整解压软件，保留与织点程序同级的 engine 文件夹。");
+            throw new FileNotFoundException("Missing engine\\mesh.exe. Extract the whole ZIP first.");
 
         var temp = Directory.CreateTempSubdirectory("PointStudio-");
         try
@@ -234,10 +234,10 @@ internal static class Engine
             cancel.ThrowIfCancellationRequested();
             var reply = JsonSerializer.Deserialize<Reply>(await File.ReadAllTextAsync(output, Utf8, cancel), Json);
             if (reply == null || !reply.Ok || exitCode != 0)
-                throw new InvalidDataException(reply?.Error ?? reply?.Message ?? "处理工程失败，请检查源文件和布点设置。");
+                throw new InvalidDataException(reply?.Error ?? reply?.Message ?? "Check the project and mesh settings.");
             if(interactive&&request.Action=="preview")
             {
-                if(reply.Mesh==null)throw new InvalidDataException("引擎未返回预览网格。");
+                if(reply.Mesh==null)throw new InvalidDataException("No preview mesh returned.");
                 // Only unmarked artwork needs to outlive the request. The
                 // project session owns the files, not the active bitmap.
                 string? Keep(string? path,string name)

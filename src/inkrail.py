@@ -313,4 +313,4 @@ def check_rails(mesh,alpha):
     rim=edges[kinds=='rim']
     if not len(rim):return
     if spill(alpha,q[rim[:,0]],q[rim[:,1]]).any():
-        raise ValueError('贴边线穿过透明区域，请调整密度或 Alpha 阈值')
+        raise ValueError('Edge crosses transparency. Adjust density or Alpha threshold')
