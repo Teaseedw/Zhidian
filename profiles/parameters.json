@@ -1,15 +1,14 @@
 [
   {
-    "key": "rows",
-    "label": "护边排数",
+    "key": "outlineOnly",
+    "label": "仅外轮廓",
     "type": "integer",
-    "min": 2,
-    "max": 3,
-    "default": 3,
+    "unit": "",
+    "min": 0,
+    "max": 2,
     "step": 1,
-    "unit": "排",
-    "description": "两排护住轮廓，三排在里面再加一排。很细的发丝会共用中线。",
-    "overridable": false,
+    "default": 0,
+    "overridable": true,
     "appliesTo": [
       "normal",
       "hair",
@@ -18,7 +17,32 @@
       "face",
       "body",
       "skin",
-      "stroke"
+      "stroke",
+      "eyelash"
+    ],
+    "description": "单层只沿外缘，双层加一排护边。均不按纹理补点。"
+  },
+  {
+    "key": "rows",
+    "label": "护边排数",
+    "type": "integer",
+    "min": 2,
+    "max": 3,
+    "default": 2,
+    "step": 1,
+    "unit": "排",
+    "description": "两排护住轮廓，三排在里面再加一排。很细的发丝会共用中线。",
+    "overridable": true,
+    "appliesTo": [
+      "normal",
+      "hair",
+      "longHair",
+      "jewel",
+      "face",
+      "body",
+      "skin",
+      "stroke",
+      "eyelash"
     ]
   },
   {
@@ -39,7 +63,8 @@
       "jewel",
       "face",
       "body",
-      "skin"
+      "skin",
+      "eyelash"
     ]
   },
   {
@@ -61,7 +86,8 @@
       "face",
       "body",
       "skin",
-      "stroke"
+      "stroke",
+      "eyelash"
     ]
   },
   {
@@ -82,7 +108,8 @@
       "jewel",
       "face",
       "body",
-      "skin"
+      "skin",
+      "eyelash"
     ]
   },
   {
@@ -103,7 +130,8 @@
       "jewel",
       "face",
       "body",
-      "skin"
+      "skin",
+      "eyelash"
     ]
   },
   {
@@ -124,7 +152,8 @@
       "jewel",
       "face",
       "body",
-      "skin"
+      "skin",
+      "eyelash"
     ]
   },
   {
@@ -146,7 +175,8 @@
       "face",
       "body",
       "skin",
-      "stroke"
+      "stroke",
+      "eyelash"
     ]
   },
   {
@@ -168,7 +198,8 @@
       "face",
       "body",
       "skin",
-      "stroke"
+      "stroke",
+      "eyelash"
     ]
   },
   {
@@ -190,7 +221,8 @@
       "face",
       "body",
       "skin",
-      "stroke"
+      "stroke",
+      "eyelash"
     ]
   },
   {
@@ -211,7 +243,8 @@
       "jewel",
       "face",
       "body",
-      "skin"
+      "skin",
+      "eyelash"
     ]
   },
   {
@@ -220,7 +253,7 @@
     "type": "number",
     "min": 0,
     "max": 5,
-    "default": 2.0,
+    "default": 2.5,
     "step": 0.1,
     "unit": "倍",
     "description": "越大，越仔细地沿高光、阴影和色块交界布点。0 关闭。",
@@ -232,7 +265,8 @@
       "jewel",
       "face",
       "body",
-      "skin"
+      "skin",
+      "eyelash"
     ]
   },
   {
@@ -241,7 +275,7 @@
     "type": "number",
     "min": 0.4,
     "max": 2.5,
-    "default": 1,
+    "default": 0.8,
     "step": 0.05,
     "unit": "倍",
     "description": "越大，越容易找到颜色相近的高光和阴影。",
@@ -253,7 +287,8 @@
       "jewel",
       "face",
       "body",
-      "skin"
+      "skin",
+      "eyelash"
     ]
   },
   {
@@ -274,7 +309,8 @@
       "jewel",
       "face",
       "body",
-      "skin"
+      "skin",
+      "eyelash"
     ]
   },
   {
@@ -295,7 +331,8 @@
       "jewel",
       "face",
       "body",
-      "skin"
+      "skin",
+      "eyelash"
     ]
   },
   {
@@ -347,7 +384,8 @@
       "face",
       "body",
       "skin",
-      "stroke"
+      "stroke",
+      "eyelash"
     ]
   },
   {
@@ -369,7 +407,8 @@
       "face",
       "body",
       "skin",
-      "stroke"
+      "stroke",
+      "eyelash"
     ]
   },
   {
@@ -382,7 +421,7 @@
     "step": 1,
     "unit": "",
     "description": "忽略透明度很高的像素，越大忽略得越多。0 保留所有可见部分。",
-    "overridable": false,
+    "overridable": true,
     "appliesTo": [
       "normal",
       "hair",
@@ -391,7 +430,8 @@
       "face",
       "body",
       "skin",
-      "stroke"
+      "stroke",
+      "eyelash"
     ]
   },
   {
@@ -413,7 +453,8 @@
       "face",
       "body",
       "skin",
-      "stroke"
+      "stroke",
+      "eyelash"
     ]
   },
   {
@@ -435,7 +476,8 @@
       "face",
       "body",
       "skin",
-      "stroke"
+      "stroke",
+      "eyelash"
     ]
   }
 ]

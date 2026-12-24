@@ -238,3 +238,18 @@ def validate(data, image, transform, *, check_crossings=True, glued_source=None)
         mesh, stats = weave.check((q, t, *tags), alpha, transform)
     stats.update(type='手工网格', category='manual')
     return mesh, stats
+
+def validate_carried(data,image,transform,original,**kwargs):
+    """Accept transparent faces from an exact, reproducible split only."""
+    try:
+        return validate(data,image,transform,**kwargs)
+    except ValueError:
+        if original is None or data.get('alphaThreshold',0):raise
+        import layer_scope
+        q,t=_unpack(data,image.size)
+        points,triangles,_=layer_scope.force_split(image,original(),transform)
+        if not np.array_equal(q,points) or not np.array_equal(t,triangles):raise
+        stats=weave.summary(q,t)
+        _,peak=weave.raster(q,t,np.asarray(image.getchannel('A')))
+        stats.update(lost=0,empty=int((peak==0).sum()),guides=0)
+        return (q,t),stats

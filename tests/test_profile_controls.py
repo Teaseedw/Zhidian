@@ -30,7 +30,7 @@ class ProfileControls(unittest.TestCase):
         self.base = json.loads((root/'profiles/chazi.json').read_text('utf-8-sig'))
 
     def test_legacy(self):
-        expected = dict(symmetryMode=0, textureWeight=2, contactOffset=1,
+        expected = dict(symmetryMode=0, textureWeight=2.5, contactOffset=1,
                         outerDistance=0, innerDistance=0)
         for field in expected:
             self.base['params'].pop(field, None)

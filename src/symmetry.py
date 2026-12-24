@@ -341,7 +341,8 @@ def generate(project,lookup,plan,k,im,opts,pending_pairs=None):
         info=_group([lookup[k]],{k:desc}).get(k)
     m,s=weave.build(im,lookup[k]['path'],opts,affine)
     if rec.get('cutout'):
-        m,extra=weave.refine_cutout(im,project.original(k),m,affine,rec.get('gluePins',()))
+        import layer_scope
+        m,extra=layer_scope.refine(im,project.original(k),m,affine,rec.get('gluePins',()))
         s.update(extra)
         s['type']+=' · 保留裁切'
     elif info:

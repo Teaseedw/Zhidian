@@ -117,6 +117,7 @@ def build(im, path, opts, transform=None):
         if category=='stroke':
             raise ValueError('未找到连续且完整覆盖原画的笔画，请尝试自动类型或其他密度')
     kind=classify(path,category,span)
+    if opts.get('identifyOnly'):return None,dict(category=kind)
     cfg=profiles.for_category(profile,kind)
     for adjust in [1.,1.09,.94]:
         try:
@@ -130,6 +131,9 @@ def build(im, path, opts, transform=None):
                        contact_offset=cfg['contactOffset'],outer_distance=cfg['outerDistance'],
                        inner_distance=cfg['innerDistance'])
             mesh,stats=candidate(m,alpha,transform)
+            import layer_scope, tip_shape
+            mesh,stats=tip_shape.shape(mesh,stats,alpha,kind,cfg,edge_scale*adjust,transform)
+            mesh,stats=layer_scope.protect_holes(mesh,stats,alpha,transform)
             stats['type']=CATEGORIES[kind]
             stats['category']=kind
             stats['adjust']=adjust

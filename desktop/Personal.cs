@@ -46,7 +46,7 @@ internal sealed class LayerEditor:DeskDialog
 {
     private readonly ToolTip tips=new(){AutoPopDelay=12000};
     private readonly LayerSetting start;
-    private readonly ComboBox kind=new(){DropDownStyle=ComboBoxStyle.DropDownList};
+    private readonly ComboBox kind=new FocusChoice(){DropDownStyle=ComboBoxStyle.DropDownList};
     private readonly string[] codes=["auto",..Profile.Categories.Keys];
     private readonly List<(Setting def, NumericUpDown num,Label caption)> values=[];
     private readonly HashSet<string> changed=[];
@@ -55,6 +55,7 @@ internal sealed class LayerEditor:DeskDialog
     public LayerSetting Result{get;private set;}
     public LayerEditor(Layer item,LayerSetting basis):base("单层参数  ·  "+item.Display,824,606)
     {
+        WindowPlacement.Track(this,"layer");
         Result=start=basis;
         LabelAt(item.Display,22,9,615,37,13,true,Ui.Deep);
         LabelAt(item.Path+"    /    "+item.Id,23,45,612,23,9,false,Ui.Dim);
@@ -68,7 +69,7 @@ internal sealed class LayerEditor:DeskDialog
         int rows=(fields.Length+1)/2;
         for(int i=0;i<fields.Length;i++)
         {
-            var def=fields[i];int x=i<rows?23:427,y=130+40*(i%rows);
+            var def=fields[i];int x=i<rows?23:427,y=122+36*(i%rows);
             var cap=LabelAt(def.Label,x,y,121,27,9.5f);
             var num=Place(def.Numeric(basis.Profile.Params[def.Key]),x+125,y,110,29);
             var range=LabelAt(def.Range,x+273,y,107,27,9,false,Ui.Teal);
@@ -87,7 +88,7 @@ internal sealed class LayerEditor:DeskDialog
             if(def.IsChoice)Describe(Place(def.Selector(num,tips),x+125,y,134,29));
             else Describe(LabelAt(def.Unit,x+241,y,31,27,9,false,Ui.Dim));
             Describe(cap);Describe(num);Describe(range);
-            if(def.Key is "rows" or "fillBlank")num.ValueChanged+=(_,_)=>{if(!updating)UpdateDistances();};
+            if(def.Key is "outlineOnly" or "rows" or "fillBlank")num.ValueChanged+=(_,_)=>{if(!updating)UpdateDistances();};
             num.ValueChanged+=(_,_)=>{if(!updating){changed.Add(def.Key);cap.ForeColor=Ui.Accent;cap.Text=cap.Text.TrimEnd(' ','*');Explain(null,EventArgs.Empty);}};
         }
         kind.SelectedIndexChanged+=(_,_)=>Sync();
@@ -119,7 +120,8 @@ internal sealed class LayerEditor:DeskDialog
     }
     private void UpdateDistances()
     {
-        bool two=values.First(v=>v.def.Key=="rows").num.Value==2;
+        decimal guard=values.First(v=>v.def.Key=="outlineOnly").num.Value;
+        bool two=guard!=0||values.First(v=>v.def.Key=="rows").num.Value==2;
         bool fill=values.First(v=>v.def.Key=="fillBlank").num.Value!=0;
         foreach(var (def,num,cap) in values)
         {
@@ -127,7 +129,7 @@ internal sealed class LayerEditor:DeskDialog
             var star=Code=="auto"&&!changed.Contains(def.Key)&&start.Profile.Overrides.Values.Any(g=>g.ContainsKey(def.Key));
             cap.Text=def.Caption(two)+(star?" *":"");
             num.AccessibleName=def.Caption(two);
-            num.Enabled=supported && !(def.Key=="innerDistance"&&two || def.Key=="fillSpacing"&&!fill);
+            num.Enabled=supported && def.Active(guard) && !(def.Key=="innerDistance"&&two || def.Key=="fillSpacing"&&!fill);
             cap.ForeColor=num.Enabled?Ui.Ink:Ui.Dim;
         }
     }

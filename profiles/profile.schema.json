@@ -28,15 +28,15 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "rows": {
-          "title": "护边排数",
-          "description": "两排护住轮廓，三排在里面再加一排。很细的发丝会共用中线。",
+        "outlineOnly": {
+          "title": "仅外轮廓",
+          "description": "单层只沿外缘，双层加一排护边。均不按纹理补点。",
           "type": "integer",
-          "minimum": 2,
-          "maximum": 3,
-          "x-unit": "排",
+          "minimum": 0,
+          "maximum": 2,
+          "x-unit": "",
           "x-step": 1,
-          "default": 3,
+          "default": 0,
           "x-appliesTo": [
             "normal",
             "hair",
@@ -45,9 +45,32 @@
             "face",
             "body",
             "skin",
-            "stroke"
+            "stroke",
+            "eyelash"
           ],
-          "x-overridable": false
+          "x-overridable": true
+        },
+        "rows": {
+          "title": "护边排数",
+          "description": "两排护住轮廓，三排在里面再加一排。很细的发丝会共用中线。",
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 3,
+          "x-unit": "排",
+          "x-step": 1,
+          "default": 2,
+          "x-appliesTo": [
+            "normal",
+            "hair",
+            "longHair",
+            "jewel",
+            "face",
+            "body",
+            "skin",
+            "stroke",
+            "eyelash"
+          ],
+          "x-overridable": true
         },
         "contactOffset": {
           "title": "贴边排内移",
@@ -65,7 +88,8 @@
             "jewel",
             "face",
             "body",
-            "skin"
+            "skin",
+            "eyelash"
           ],
           "x-overridable": true
         },
@@ -86,7 +110,8 @@
             "face",
             "body",
             "skin",
-            "stroke"
+            "stroke",
+            "eyelash"
           ],
           "x-overridable": true
         },
@@ -106,7 +131,8 @@
             "jewel",
             "face",
             "body",
-            "skin"
+            "skin",
+            "eyelash"
           ],
           "x-overridable": true
         },
@@ -126,7 +152,8 @@
             "jewel",
             "face",
             "body",
-            "skin"
+            "skin",
+            "eyelash"
           ],
           "x-overridable": true
         },
@@ -146,7 +173,8 @@
             "jewel",
             "face",
             "body",
-            "skin"
+            "skin",
+            "eyelash"
           ],
           "x-overridable": true
         },
@@ -167,7 +195,8 @@
             "face",
             "body",
             "skin",
-            "stroke"
+            "stroke",
+            "eyelash"
           ],
           "x-overridable": true
         },
@@ -188,7 +217,8 @@
             "face",
             "body",
             "skin",
-            "stroke"
+            "stroke",
+            "eyelash"
           ],
           "x-overridable": false
         },
@@ -209,7 +239,8 @@
             "face",
             "body",
             "skin",
-            "stroke"
+            "stroke",
+            "eyelash"
           ],
           "x-overridable": true
         },
@@ -229,7 +260,8 @@
             "jewel",
             "face",
             "body",
-            "skin"
+            "skin",
+            "eyelash"
           ],
           "x-overridable": true
         },
@@ -241,7 +273,7 @@
           "maximum": 5,
           "x-unit": "倍",
           "x-step": 0.1,
-          "default": 2.0,
+          "default": 2.5,
           "x-appliesTo": [
             "normal",
             "hair",
@@ -249,7 +281,8 @@
             "jewel",
             "face",
             "body",
-            "skin"
+            "skin",
+            "eyelash"
           ],
           "x-overridable": true
         },
@@ -261,7 +294,7 @@
           "maximum": 2.5,
           "x-unit": "倍",
           "x-step": 0.05,
-          "default": 1,
+          "default": 0.8,
           "x-appliesTo": [
             "normal",
             "hair",
@@ -269,7 +302,8 @@
             "jewel",
             "face",
             "body",
-            "skin"
+            "skin",
+            "eyelash"
           ],
           "x-overridable": true
         },
@@ -289,7 +323,8 @@
             "jewel",
             "face",
             "body",
-            "skin"
+            "skin",
+            "eyelash"
           ],
           "x-overridable": true
         },
@@ -309,7 +344,8 @@
             "jewel",
             "face",
             "body",
-            "skin"
+            "skin",
+            "eyelash"
           ],
           "x-overridable": true
         },
@@ -358,7 +394,8 @@
             "face",
             "body",
             "skin",
-            "stroke"
+            "stroke",
+            "eyelash"
           ],
           "x-overridable": false
         },
@@ -379,7 +416,8 @@
             "face",
             "body",
             "skin",
-            "stroke"
+            "stroke",
+            "eyelash"
           ],
           "x-overridable": false
         },
@@ -400,9 +438,10 @@
             "face",
             "body",
             "skin",
-            "stroke"
+            "stroke",
+            "eyelash"
           ],
-          "x-overridable": false
+          "x-overridable": true
         },
         "sizeContrast": {
           "title": "大小区分度",
@@ -421,7 +460,8 @@
             "face",
             "body",
             "skin",
-            "stroke"
+            "stroke",
+            "eyelash"
           ],
           "x-overridable": false
         },
@@ -442,7 +482,8 @@
             "face",
             "body",
             "skin",
-            "stroke"
+            "stroke",
+            "eyelash"
           ],
           "x-overridable": false
         }
@@ -452,28 +493,32 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "eyelash": {
+          "$ref": "#/$defs/eyelashOverride",
+          "title": "睫毛"
+        },
         "normal": {
-          "$ref": "#/$defs/normalOverride",
+          "$ref": "#/$defs/eyelashOverride",
           "title": "普通部件"
         },
         "hair": {
-          "$ref": "#/$defs/normalOverride",
+          "$ref": "#/$defs/eyelashOverride",
           "title": "头发"
         },
         "jewel": {
-          "$ref": "#/$defs/normalOverride",
+          "$ref": "#/$defs/eyelashOverride",
           "title": "饰品"
         },
         "face": {
-          "$ref": "#/$defs/normalOverride",
+          "$ref": "#/$defs/eyelashOverride",
           "title": "面部细节"
         },
         "body": {
-          "$ref": "#/$defs/normalOverride",
+          "$ref": "#/$defs/eyelashOverride",
           "title": "身体与衣物"
         },
         "skin": {
-          "$ref": "#/$defs/normalOverride",
+          "$ref": "#/$defs/eyelashOverride",
           "title": "大块底色"
         },
         "stroke": {
@@ -481,17 +526,35 @@
           "title": "细线"
         },
         "longHair": {
-          "$ref": "#/$defs/normalOverride",
+          "$ref": "#/$defs/eyelashOverride",
           "title": "长发"
         }
       }
     }
   },
   "$defs": {
-    "normalOverride": {
+    "eyelashOverride": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "outlineOnly": {
+          "title": "仅外轮廓",
+          "description": "单层只沿外缘，双层加一排护边。均不按纹理补点。",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2,
+          "x-unit": "",
+          "x-step": 1
+        },
+        "rows": {
+          "title": "护边排数",
+          "description": "两排护住轮廓，三排在里面再加一排。很细的发丝会共用中线。",
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 3,
+          "x-unit": "排",
+          "x-step": 1
+        },
         "contactOffset": {
           "title": "贴边排内移",
           "description": "从线稿内边往填色处移。0 贴着线稿，两排调内排，三排调中排。",
@@ -599,6 +662,15 @@
           "maximum": 5,
           "x-unit": "倍",
           "x-step": 0.05
+        },
+        "alphaThreshold": {
+          "title": "Alpha 阈值",
+          "description": "忽略透明度很高的像素，越大忽略得越多。0 保留所有可见部分。",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 254,
+          "x-unit": "",
+          "x-step": 1
         }
       }
     },
@@ -606,6 +678,24 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "outlineOnly": {
+          "title": "仅外轮廓",
+          "description": "单层只沿外缘，双层加一排护边。均不按纹理补点。",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2,
+          "x-unit": "",
+          "x-step": 1
+        },
+        "rows": {
+          "title": "护边排数",
+          "description": "两排护住轮廓，三排在里面再加一排。很细的发丝会共用中线。",
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 3,
+          "x-unit": "排",
+          "x-step": 1
+        },
         "outerDistance": {
           "title": "外排距离",
           "description": "两排从线稿外边往外量，三排从中排往外量。0 自动。",
@@ -650,6 +740,15 @@
           "maximum": 8,
           "x-unit": "px",
           "x-step": 0.1
+        },
+        "alphaThreshold": {
+          "title": "Alpha 阈值",
+          "description": "忽略透明度很高的像素，越大忽略得越多。0 保留所有可见部分。",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 254,
+          "x-unit": "",
+          "x-step": 1
         }
       }
     }

@@ -6,7 +6,8 @@
     "density": 1,
     "detail": 1,
     "minLayerSize": 0,
-    "limit": 110000
+    "limit": 110000,
+    "outlineOnly": 0
   },
   "overrides": {
     "face": {
@@ -28,6 +29,9 @@
     },
     "longHair": {
       "guideSensitivity": 1.15
+    },
+    "eyelash": {
+      "density": 0.7
     }
   },
   "caseLibrary": "portrait-demo-v1"

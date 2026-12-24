@@ -65,8 +65,8 @@ internal sealed partial class Studio : Form
     private readonly ActionButton reset = new("重置",Tone.Link);
     private readonly Label[] fields = new[] { "图层类型", "护边排数", "整体密度", "内部密度", "整模点数上限" }
         .Select(s => TextLabel(s,9,false,Ui.Dim)).ToArray();
-    private readonly ComboBox category = Choice("自动识别","面部细节","头发","身体 / 衣物","纯色皮肤","珠宝饰品","细线 / 绳带","长发");
-    private static readonly string[] Types = ["auto","face","hair","body","skin","jewel","stroke","longHair"];
+    private readonly ComboBox category = Choice("自动识别","面部细节","头发","身体 / 衣物","纯色皮肤","珠宝饰品","细线 / 绳带","长发","普通图层","睫毛");
+    private static readonly string[] Types = ["auto","face","hair","body","skin","jewel","stroke","longHair","normal","eyelash"];
     private readonly ComboBox rows = Choice("三排","两排");
     private readonly NumericUpDown density=Profile.ByKey("density").Numeric(1), detail=Profile.ByKey("detail").Numeric(1);
     private readonly NumericUpDown limit = Profile.ByKey("limit").Numeric(0);
@@ -92,7 +92,7 @@ internal sealed partial class Studio : Form
                    TextAlign=ContentAlignment.MiddleLeft,UseMnemonic=false,AutoEllipsis=true };
     private static ComboBox Choice(params string[] values)
     {
-        var combo = new ComboBox { DropDownStyle=ComboBoxStyle.DropDownList,FlatStyle=FlatStyle.System,IntegralHeight=true };
+        var combo = new FocusChoice { DropDownStyle=ComboBoxStyle.DropDownList,FlatStyle=FlatStyle.System,IntegralHeight=true };
         combo.Items.AddRange(values); combo.SelectedIndex=0;
         return combo;
     }
@@ -163,8 +163,20 @@ internal sealed partial class Studio : Form
         ConnectDesktop();
         ConnectBatch();
         ConnectWorkbench();
-        reset.Click += (_,_) => RestoreDefaults();
-        category.SelectedIndexChanged += (_,_) => ChangedSettings();
+        reset.Click += (_,_) => ResetScope();
+        category.SelectedIndexChanged += (_,_) => {
+            if(settingProfile)return;
+            followDetected=false;
+            ShowQuickSettings();
+            ChangedSettings();
+        };
+        scope.Cursor=Cursors.Hand;
+        scope.Click+=(_,_)=>{
+            if(category.SelectedIndex!=0 || CurrentType=="")return;
+            followDetected=!followDetected;
+            ShowQuickSettings();ShowProfile();
+        };
+        if(!smoke)WindowPlacement.Track(this,"studio");
         rows.SelectedIndexChanged += (_,_) => ChangedSettings();
         density.ValueChanged += (_,_) => ChangedSettings();
         detail.ValueChanged += (_,_) => ChangedSettings();
@@ -204,7 +216,7 @@ internal sealed partial class Studio : Form
             if(job==null) { e.Cancel=!ConfirmDiscardManual(); if(e.Cancel)closeRequested=false; return; }
             e.Cancel=true; closeRequested=true; Cancel();
         };
-        FormClosed += (_,_) => SaveLastSettings();
+        FormClosed += (_,_) => {detection?.Cancel(); SaveLastSettings();};
         Shown += async (_,_) => await Startup();
         DpiChanged += (_,_) => BeginInvoke(Arrange);
         Resize += (_,_) => Arrange();
@@ -588,6 +600,28 @@ internal sealed partial class Studio : Form
         bool globalFilterChanged=UpdateThreshold();
         GlobalSettingsChanged(globalFilterChanged);
     }
+    private CancellationTokenSource? detection;
+    private async Task IdentifyCurrent(Layer? row)
+    {
+        detection?.Cancel();
+        if(smoke||row==null||row.Detected!=""||session==null||!row.Safe||job!=null)return;
+        using var own=new CancellationTokenSource();
+        detection=own;
+        try
+        {
+            await Task.Delay(240,own.Token);
+            if(job!=null||layers.Current!=row||IsDisposed||session==null)return;
+            var req=new Request("identify",source,null,[row.Id],session.FullName,InteractivePreview:true);
+            var result=await Engine.Run(req,new Progress<Update>(),own.Token);
+            if(own.IsCancellationRequested||IsDisposed||layers.Current!=row||result.Detected is not string code||
+                !Profile.Categories.ContainsKey(code))return;
+            row.Detected=code;
+            if(followDetected)ShowQuickSettings();
+            ShowProfile();layers.Invalidate();UpdateControls();
+        }
+        catch(Exception ex){System.Diagnostics.Trace.WriteLine(ex.Message);}
+        finally {if(detection==own)detection=null;}
+    }
     private void Highlight()
     {
         var current=layers.Current;
@@ -603,7 +637,8 @@ internal sealed partial class Studio : Form
         };
         ShowOriginal();
         locator.Locate(current,canvasWidth,canvasHeight,artBounds);
-        ShowProfile();
+        ShowQuickSettings();ShowProfile();
+        _=IdentifyCurrent(current);
         UpdateControls();
     }
     private void SelectionChanged()
@@ -744,6 +779,7 @@ internal sealed partial class Studio : Form
     }
     private async Task<Reply?> RunTask(Request request,string text)
     {
+        detection?.Cancel();
         if (job!=null) return null;
         CancelNavigation();
         if(request.Action!="scan" && sourceStamp!=Stamp(request.Source))

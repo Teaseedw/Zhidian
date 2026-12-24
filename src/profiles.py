@@ -11,6 +11,7 @@ from pathlib import Path
 
 VERSION = 1
 CATEGORIES = {
+    'eyelash': '睫毛',
     'normal': '普通部件', 'hair': '头发', 'jewel': '饰品', 'face': '面部细节',
     'body': '身体与衣物', 'skin': '大块底色', 'stroke': '细线', 'longHair': '长发'
 }
@@ -71,6 +72,8 @@ def normalize(profile):
     _check_fields(sections, CATEGORIES, 'overrides')
     overrides = {kind: _params(val, 'overrides.'+kind, category=kind)
                  for kind, val in sections.items()}
+    if 'outlineOnly' not in params and 'eyelash' not in overrides:
+        overrides['eyelash'] = {'density': .7}
     result = {'version': VERSION, 'name': name.strip(), 'params': _DEFAULTS | params,
               'overrides': overrides}
     if 'caseLibrary' in profile:

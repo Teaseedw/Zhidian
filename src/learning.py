@@ -127,10 +127,19 @@ def _compare(project, item, profile):
             raise ValueError('网格与原画范围不一致')
         from meshpolicy import layer_options
         from overview import canvas_size
-        params=profile['params']
-        layout=layer_options(image,project._records[key]['affine'],canvas_size(project),
-                             params['canvasAdapt'],params['sizeContrast'])
-        trial, stats = weave.build(image,item['path'],dict(profile=profile,**layout))
+        import layer_scope
+        from meshpolicy import active_image
+        rec=project._records[key]
+        canvas=canvas_size(project)
+        opts=layer_scope.resolve(image,item['path'],rec['affine'],canvas,dict(profile=profile))
+        params=opts['profile']['params']
+        mask=active_image(layer_scope.artwork(image),params['alphaThreshold'])
+        layout=layer_options(mask,rec['affine'],canvas,params['canvasAdapt'],params['sizeContrast'])
+        cfg=profiles.for_category(opts['profile'],opts['category'])
+        if cfg['outlineOnly']:
+            trial,stats=layer_scope.outline(mask,rec,opts,cfg,canvas)
+        else:
+            trial,stats=weave.build(mask,item['path'],dict(opts,**layout))
     pitch, fill, share = _features(*trial[:2])
     return stats['category'], (
         math.log(rim/pitch),

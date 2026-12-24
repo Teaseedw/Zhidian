@@ -2,13 +2,16 @@
   "version": 1,
   "name": "茶籽qnq · 默认",
   "params": {
-    "rows": 3,
+    "rows": 2,
     "density": 0.5,
     "detail": 0.5,
     "minLayerSize": 0,
     "limit": -1,
-    "textureWeight": 2.0,
-    "sizeContrast": 1.0
+    "textureWeight": 2.5,
+    "sizeContrast": 1.0,
+    "contactOffset": 1,
+    "guideSensitivity": 0.8,
+    "outlineOnly": 0
   },
   "overrides": {
     "face": {
@@ -23,13 +26,16 @@
       "fillSpacing": 1.25
     },
     "hair": {
-      "guideSensitivity": 1.15
+      "density": 0.4
     },
     "stroke": {
       "strokeSpacing": 0.95
     },
     "longHair": {
-      "guideSensitivity": 1.15
+      "density": 0.3
+    },
+    "eyelash": {
+      "density": 0.7
     }
   }
 }

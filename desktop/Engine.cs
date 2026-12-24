@@ -23,6 +23,7 @@ internal sealed class Layer
     public bool Glued { get; set; }
     public bool CanUnlock { get; set; }
     public int PaintSize { get; set; } = -1;
+    public string Detected {get;set;}="";
     public int PeakAlpha { get; set; } = -1;
     public string? Symmetry { get; set; }
     public string? MirrorOf { get; set; }
@@ -55,7 +56,7 @@ internal record Request(string Action, string Source, string? Dest, string[] Ids
     Dictionary<string,MeshData>? ManualMeshes=null, bool EditOriginal=false,
     bool Remember=false, string[]? PreservedIds=null, string[]? UnlockedIds=null, string[]? ConfirmedGlueIds=null,
     bool InteractivePreview=false,bool NeedArtwork=false,
-    bool ReuseArtwork=false,int? ReuseFilteredAlpha=null);
+    bool ReuseArtwork=false,int? ReuseFilteredAlpha=null,string[]? ForceIds=null,bool ReportSkipped=false);
 internal sealed record LayerSetting(Profile Profile,string Category);
 internal sealed class LayerResult
 {
@@ -70,6 +71,7 @@ internal sealed class LayerResult
 internal record Update(int Done, int Total, string? Message);
 internal sealed class Reply
 {
+    public string? Detected {get;set;}
     public bool Ok { get; set; }
     public string? Error { get; set; }
     public string? Message { get; set; }
@@ -227,13 +229,13 @@ internal static class Engine
             var job = Path.Combine(temp.FullName, "request.json");
             var output = Path.Combine(temp.FullName, "result.json");
             await File.WriteAllTextAsync(job, JsonSerializer.Serialize(request, Json), Utf8, cancel).ConfigureAwait(false);
-            bool interactive=request.InteractivePreview&&request.Action=="preview";
+            bool interactive=request.InteractivePreview&&(request.Action is "preview" or "identify");
             int exitCode=await Execute(exe,job,interactive,progress,cancel).ConfigureAwait(false);
             cancel.ThrowIfCancellationRequested();
             var reply = JsonSerializer.Deserialize<Reply>(await File.ReadAllTextAsync(output, Utf8, cancel), Json);
             if (reply == null || !reply.Ok || exitCode != 0)
                 throw new InvalidDataException(reply?.Error ?? reply?.Message ?? "处理工程失败，请检查源文件和布点设置。");
-            if(interactive)
+            if(interactive&&request.Action=="preview")
             {
                 if(reply.Mesh==null)throw new InvalidDataException("引擎未返回预览网格。");
                 // Only unmarked artwork needs to outlive the request. The

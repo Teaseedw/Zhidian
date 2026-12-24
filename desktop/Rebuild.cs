@@ -14,7 +14,7 @@ internal sealed partial class Studio
     private readonly Label adaptUnit=TextLabel("%",9,false,Ui.Dim);
     private readonly Label filterHint=TextLabel("",9,false,Ui.Dim);
     private decimal lastThreshold;
-    private (decimal Alpha,decimal Adapt,decimal Contrast) GlobalFilters=>(alphaThreshold.Value,canvasAdapt.Value,profile.Params["sizeContrast"]);
+    private (decimal Alpha,decimal Adapt,decimal Contrast) GlobalFilters=>(profile.Params["alphaThreshold"],canvasAdapt.Value,profile.Params["sizeContrast"]);
     private (decimal Alpha,decimal Adapt,decimal Contrast) lastFilters;
     // A preview or an explicit rebuild should follow geometry edits. Save
     // Prepared / Fill Remaining still use the confirmed mesh verbatim.
@@ -27,7 +27,7 @@ internal sealed partial class Studio
         var stamp=new System.Text.StringBuilder($"{kind}|{GlobalFilters}");
         foreach(var d in Profile.Definitions)
         {
-            if(d.Key is "limit" or "minLayerSize" or "alphaThreshold" or "canvasAdapt" or "sizeContrast")continue;
+            if(d.Key is "limit" or "minLayerSize" or "canvasAdapt" or "sizeContrast")continue;
             stamp.Append('|').Append(config.Params[d.Key].ToString("G29"));
             foreach(var (code,group) in config.Overrides)
                 if((kind=="auto"||kind==code)&&group.TryGetValue(d.Key,out var value))
@@ -37,7 +37,16 @@ internal sealed partial class Studio
     }
     private bool RecomputePrepared(string id)=>preparedInfo.TryGetValue(id,out var old)
         && !BelowThreshold(byId[id]) && old.Settings!=GeometryKey(id);
-    private bool Faint(Layer row)=>alphaThreshold.Value>0 && row.PeakAlpha>=0 && row.PeakAlpha<=alphaThreshold.Value;
+    private decimal Cutoff(Layer row)
+    {
+        var local=single.GetValueOrDefault(row.Id);
+        var type=local?.Category??Types[Math.Max(0,category.SelectedIndex)];
+        var code=type=="auto"?row.Detected:type;
+        var cfg=local?.Profile??profile;
+        if(code==""&&cfg.Overrides.Values.Any(v=>v.ContainsKey("alphaThreshold")))return 0;
+        return cfg.Overrides.GetValueOrDefault(code)?.GetValueOrDefault("alphaThreshold",profile.Params["alphaThreshold"])??profile.Params["alphaThreshold"];
+    }
+    private bool Faint(Layer row)=>Cutoff(row)>0 && row.PeakAlpha>=0 && row.PeakAlpha<=Cutoff(row);
     private bool BelowThreshold(Layer row)=>Faint(row) || (smallSize.Value>0 && row.PaintSize>=0 && row.PaintSize<=smallSize.Value);
     private bool Small(Layer row)=>row.Safe && !manual.ContainsKey(row.Id) && !prepared.ContainsKey(row.Id)
         && BelowThreshold(row);
@@ -156,30 +165,78 @@ internal sealed partial class Studio
         RefreshList();layers.SelectedItem=valid[0];Highlight();
         Inform($"已解锁并勾选 {valid.Length} 层。点「布点勾选层」生成网格，检查完再保存。");
     }
-    private async Task PreparePicked(bool fillRemaining=false)
+    private int onceSymmetry=-1;
+    private async Task PreparePicked(bool fillRemaining=false,bool useDefaults=false)
     {
         if(job!=null)return;
-        var ids=fillRemaining?all.Where(Pending).Select(it=>it.Id).ToArray():BatchIds(false).Where(id=>!manual.ContainsKey(id)&&!BelowThreshold(byId[id])).ToArray();
+        var ids=useDefaults?all.Where(it=>it.Safe&&it.Picked&&!manual.ContainsKey(it.Id)).Select(it=>it.Id).ToArray():fillRemaining?all.Where(Pending).Select(it=>it.Id).ToArray():BatchIds(false).Where(id=>!manual.ContainsKey(id)&&!BelowThreshold(byId[id])).ToArray();
         if(ids.Length==0)return;
         int hidden=ids.Length-layers.Items.Count(it=>it.Picked&&it.Safe&&!BelowThreshold(it)&&!manual.ContainsKey(it.Id));
         if(!fillRemaining&&!smoke&&hidden>0&&MessageBox.Show(this,$"本次重布 {ids.Length} 层，其中 {hidden} 层在当前筛选结果之外。一起处理吗？",
             "确认批量范围",MessageBoxButtons.OKCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
-        var result=await RunTask(RequestFor("prepare",ids),fillRemaining?"正在为剩余图层布点…":"正在为勾选图层布点…");
+        var request=RequestFor("prepare",ids) with {ReportSkipped=true};
+        if(useDefaults)
+        {
+            try {request=request with {Profile=SavedDefaults(),Category="auto",LayerSettings=null};}
+            catch(Exception ex){Fail(ex.Message);return;}
+        }
+        else if(onceSymmetry>=0)
+        {
+            request.Profile!.Params["symmetryMode"]=onceSymmetry;
+            if(request.LayerSettings!=null)
+                foreach(var (key,setting) in request.LayerSettings.ToArray()){
+                    var local=setting.Profile.Clone();local.Params["symmetryMode"]=onceSymmetry;
+                    request.LayerSettings[key]=setting with {Profile=local};
+                }
+            onceSymmetry=-1;
+        }
+        var result=await RunTask(request,fillRemaining?"正在为剩余图层布点…":"正在为勾选图层布点…");
         if(result?.CompletedMeshes==null||closeRequested)return;
         skipped.Clear();
-        foreach(var r in result.Records)
+        void Collect(Reply reply)
         {
-            if(r.Status=="skipped"){skipped.Add(r.Id);continue;}
-            prepared[r.Id]=result.CompletedMeshes[r.Id];
-            preparedInfo[r.Id]=(GeometryKey(r.Id),r);
-            unsaved.Add(r.Id);tried.Remove(r.Id);written.Remove(r.Id);
+            foreach(var r in reply.Records)
+            {
+                if(r.Status=="skipped"){skipped.Add(r.Id);continue;}
+                skipped.Remove(r.Id);
+                prepared[r.Id]=reply.CompletedMeshes![r.Id];
+                preparedInfo[r.Id]=(GeometryKey(r.Id),r);
+                unsaved.Add(r.Id);tried.Remove(r.Id);written.Remove(r.Id);
+            }
+        }
+        Collect(result);
+        if(!smoke&&!useDefaults&&skipped.Count>0)
+        {
+            var failed=result.Records.Where(r=>r.Status=="skipped").ToArray();
+            var retry=failed.Where(r=>!(r.Error??"").Contains("仅外轮廓")).Select(r=>r.Id).ToArray();
+            if(retry.Length>0 && MessageBox.Show(this,
+                string.Join("\r\n",failed.Take(5).Select(r=>byId[r.Id].Name+" · "+r.Error))+
+                $"\r\n\r\n是否只对失败的 {retry.Length} 层强行布点？保留原边，每层最多增加 512 点。忽略密度、对称和阈值，可能增加空面或细长面。建议另存副本。",
+                "强行布点",MessageBoxButtons.OKCancel,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)==DialogResult.OK)
+            {
+                // Include the successful layers verbatim in the model budget.
+                var keep=result.CompletedMeshes.Keys.ToArray();
+                var again=request with {Ids=[..retry,..keep],ForceIds=retry,
+                    ManualMeshes=keep.ToDictionary(k=>k,k=>prepared[k]),PreservedIds=keep,
+                    UnlockedIds=request.UnlockedIds?.Where(k=>retry.Contains(k)||keep.Contains(k)).ToArray(),
+                    ConfirmedGlueIds=request.ConfirmedGlueIds?.Where(k=>retry.Contains(k)||keep.Contains(k)).ToArray()};
+                var extra=await RunTask(again,"正在重试失败图层…");
+                if(extra?.CompletedMeshes!=null){
+                    foreach(var r in extra.Records.Where(r=>retry.Contains(r.Id))){
+                        if(!extra.CompletedMeshes.TryGetValue(r.Id,out var mesh))continue;
+                        prepared[r.Id]=mesh;preparedInfo[r.Id]=(GeometryKey(r.Id),r);
+                        skipped.Remove(r.Id);unsaved.Add(r.Id);tried.Remove(r.Id);written.Remove(r.Id);
+                    }
+                    result=extra;
+                }
+            }
         }
         await SaveRecovery();
         if(closeRequested)return;
         RefreshList();Highlight();
         if(!smoke&&skipped.Count>0)
             ShowInfo($"跳过 {skipped.Count} 层，保留这些层之前的网格",
-                string.Join("\r\n",result.Records.Where(r=>r.Status=="skipped").Select(r=>byId[r.Id].Path+"  ·  "+r.Error)));
+                string.Join("\r\n",skipped.Select(id=>byId[id].Path+"  ·  "+result.Records.FirstOrDefault(r=>r.Id==id)?.Error)));
         if(layers.Current is Layer row && prepared.ContainsKey(row.Id))await Preview();
         Inform(result.Message+$" 共 {unsaved.Count} 层待保存。可继续布点，检查完点「保存工程」。");
     }

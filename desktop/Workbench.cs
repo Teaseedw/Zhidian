@@ -54,7 +54,7 @@ internal sealed partial class Studio
         loadProfile.Click+=(_,_)=>ImportProfile();
         exportProfile.Click+=(_,_)=>WriteProfile();
         advanced.Click+=(_,_)=>{
-            var code=Types[category.SelectedIndex];
+            var code=QuickScope==""?CurrentType:QuickScope;
             using var dialog=new ProfileEditor(profile,code);
             if(dialog.ShowDialog(this)==DialogResult.OK) SetProfile(dialog.Edited);
         };
@@ -177,52 +177,85 @@ internal sealed partial class Studio
         dialog.Controls.Add(new TextBox { Text=content,Multiline=true,ScrollBars=ScrollBars.Vertical,ReadOnly=true,BackColor=Color.White,Dock=DockStyle.Fill });
         dialog.ShowDialog(this);
     }
+    private bool followDetected;
+    private string CurrentType=>layers.Current?.Detected??"";
+    private string QuickScope=>category.SelectedIndex>0?Types[category.SelectedIndex]:followDetected?CurrentType:"";
     private void CopyQuickSettings()
     {
-        profile.Params["rows"]=rows.SelectedIndex==0?3:2;
-        profile.SetGlobal("density",density.Value);
-        profile.SetGlobal("detail",detail.Value);
+        var code=QuickScope;
+        void Store(string key,decimal value)
+        {
+            if(code=="")profile.SetGlobal(key,value);
+            else if(Profile.ByKey(key).AppliesTo.Contains(code)&&value!=profile.Effective(code,key))
+                profile.SetOverride(code,key,value);
+        }
+        Store("rows",rows.SelectedIndex==0?3:2);
+        Store("density",density.Value);
+        Store("detail",detail.Value);
+        Store("alphaThreshold",alphaThreshold.Value);
         profile.Params["limit"]=limit.Value;
         profile.Params["minLayerSize"]=smallSize.Value;
-        profile.Params["alphaThreshold"]=alphaThreshold.Value;
         profile.Params["canvasAdapt"]=canvasAdapt.Value;
     }
-    private void SetProfile(Profile updated)
+    private void ShowQuickSettings()
     {
         settingProfile=true;
         try
         {
-            profile=updated;
-            rows.SelectedIndex=profile.Params["rows"]==3?0:1;
-            density.Value=profile.Params["density"];
-            detail.Value=profile.Params["detail"];
+            var code=QuickScope;
+            tips.SetToolTip(reset,code==""?"恢复保存的默认设置":"只恢复当前图层类型的默认参数");
+            rows.SelectedIndex=profile.Effective(code,"rows")==3?0:1;
+            density.Value=profile.Effective(code,"density");
+            detail.Value=profile.Effective(code,"detail");
             limit.Value=profile.Params["limit"];
             smallSize.Value=profile.Params["minLayerSize"];
-            alphaThreshold.Value=profile.Params["alphaThreshold"];
+            alphaThreshold.Value=profile.Effective(code,"alphaThreshold");
             canvasAdapt.Value=profile.Params["canvasAdapt"];
+            rows.Enabled=profile.Effective(code,"outlineOnly")==0;
+            detail.Enabled=rows.Enabled&&code!="stroke";
         }
         finally{settingProfile=false;}
+    }
+    private void SetProfile(Profile updated)
+    {
+        profile=updated;
+        ShowQuickSettings();
         ChangedSettings();
+    }
+    private Profile SavedDefaults()=>Profile.Read(!smoke&&File.Exists(DefaultFile)?DefaultFile:Path.Combine(Profile.Folder,"chazi.json"));
+    private void ResetScope()
+    {
+        string code=QuickScope;
+        if(code==""){RestoreDefaults();return;}
+        try
+        {
+            var original=SavedDefaults();
+            foreach(var def in Profile.Definitions.Where(d=>d.Overridable&&d.AppliesTo.Contains(code)))
+                profile.SetOverride(code,def.Key,original.Overrides.TryGetValue(code,out var g)&&g.TryGetValue(def.Key,out var value)?value:null);
+            SetProfile(profile);
+        }
+        catch(Exception ex){Fail(ex.Message);}
     }
     private void ShowProfile(string? automatic=null)
     {
         fields[4].Text=limit.Value<0?(all.Length==0?"上限 · 自动":"自动 "+(all.Length*100L).ToString("N0")):"整模点数上限";
         tips.SetToolTip(fields[4],Profile.ByKey("limit").Hint);
-        var kind=category.SelectedIndex<=0?automatic:Types[category.SelectedIndex];
+        var kind=category.SelectedIndex<=0?(automatic??CurrentType):Types[category.SelectedIndex];
         var settings=kind==null?null:profile.Overrides.GetValueOrDefault(kind);
         var tags=string.Join("\r\n",profile.Overrides.Select(pair=>
             Profile.Categories[pair.Key]+"    "+string.Join("，",pair.Value.Select(v=>Profile.ByKey(v.Key).Label+" "+v.Value))));
         string info=settings?.Count>0?$"{Profile.Categories[kind!]}覆盖 {settings.Count} 项":
             profile.Overrides.Count>0?$"{profile.Overrides.Count} 类有覆盖":"全局";
-        scope.Text=profile.Name+"   ·   "+info;
-        tips.SetToolTip(scope,(profile.CaseLibrary is {Length:>0} id?profile.Name+"   ·   "+id:profile.Name)+
+        var detected=Profile.Categories.GetValueOrDefault(kind??"","待识别");
+        scope.Text=QuickScope==""?"全局 · "+detected:"调整 · "+Profile.Categories[QuickScope];
+        tips.SetToolTip(scope,"自动识别时点击此处切换全局与当前分类。"+info+"\r\n"+(profile.CaseLibrary is {Length:>0} id?profile.Name+"   ·   "+id:profile.Name)+
             "\r\n单层设置优先，其余按分类和统一设置布点。\r\n"+tags);
         scope.ForeColor=settings?.Count>0?Ui.Accent:Ui.Dim;
         foreach(var index in new[]{2,3})
         {
             string key=index==2?"density":"detail";
             string label=index==2?"整体密度":"内部密度";
-            if(settings?.TryGetValue(key,out var custom)==true)
+            if(QuickScope=="" && settings?.TryGetValue(key,out var custom)==true)
             {
                 fields[index].Text=label+" → "+custom.ToString("0.##");
                 fields[index].ForeColor=Ui.Accent;

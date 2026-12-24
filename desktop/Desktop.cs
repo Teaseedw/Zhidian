@@ -98,6 +98,16 @@ internal sealed partial class Studio
         Link(edit,"单独设置本层…",individual,"",Keys.Control|Keys.E);
         Add(edit,"本层恢复统一参数",RestoreSingle,()=>job==null&&layers.Current is Layer row&&single.ContainsKey(row.Id)&&!manual.ContainsKey(row.Id));
         Link(edit,"查看剪贴蒙版…",maskDetails);
+        Add(edit,"按默认参数布点",async()=>await PreparePicked(useDefaults:true),()=>job==null&&all.Any(x=>x.Picked&&x.Safe&&!manual.ContainsKey(x.Id)));
+        var once=new ToolStripMenuItem("本次对称布点");
+        edit.DropDownItems.Add(once);
+        string[] modes=["跟随配置","自动识别","左右对称","上下对称","双轴对称","关闭对称"];
+        for(int n=0;n<modes.Length;n++){
+            int choice=n-1;
+            Add(once,modes[n],()=>{onceSymmetry=choice;Inform("下次布点将使用「"+modes[choice+1]+"」。");},()=>job==null);
+            var entry=(ToolStripMenuItem)once.DropDownItems[n];
+            once.DropDownOpening+=(_,_)=>entry.Checked=onceSymmetry==choice;
+        }
         var view=Group("视图(&V)");
         Link(view,"展开全部文件夹",expand);Link(view,"收起全部文件夹",collapse);
         Sep(view);Link(view,"查看本层原图",originalButton);Link(view,"适配窗口",fit,"",Keys.Control|Keys.D0);
@@ -109,9 +119,14 @@ internal sealed partial class Studio
         Link(cfg,"导入个人配置…",loadProfile);Link(cfg,"导出统一配置…",exportProfile);
         Link(cfg,"高级参数…",advanced);
         Sep(cfg);
-        Add(cfg,"茶籽qnq 默认 · 三排 / 自动上限",()=>LoadPreset("chazi.json"),()=>job==null);
+        Add(cfg,"茶籽qnq 默认 · 两排 / 自动上限",()=>LoadPreset("chazi.json"),()=>job==null);
         Add(cfg,"基础默认 · 自动上限",()=>LoadPreset("default.json"),()=>job==null);
         var help=Group("帮助(&H)");
+        var tipsMenu=new ToolStripMenuItem("布点操作提示");
+        help.DropDownItems.Add(tipsMenu);
+        tipsMenu.DropDownItems.Add("单击「全局 · 类型」可切换到当前分类调整");
+        tipsMenu.DropDownItems.Add("按默认参数布点仅使用保存的默认值");
+        tipsMenu.DropDownItems.Add("仅外轮廓在高级参数中设置");
         Add(help,"快速入门",ShowIntroduction);
         Add(help,"使用说明",()=>ReadGuide("使用说明.txt"),null,"",Keys.F1);
         Add(help,"更新日志",()=>ReadGuide("更新日志.txt"));
@@ -266,6 +281,7 @@ internal sealed partial class Studio
     private void UseProfile(Profile value)
     {
         settingProfile=true;
+        followDetected=false;
         try{category.SelectedIndex=0;}finally{settingProfile=false;}
         SetProfile(value);
     }

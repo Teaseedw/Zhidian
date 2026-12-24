@@ -102,7 +102,7 @@ def _edge_roles(mesh):
 
 def run(job,folder,preview_cache=None):
     action=job.get('action')
-    if preview_cache is not None and (action!='preview' or job.get('interactivePreview') is not True):
+    if preview_cache is not None and (action not in ('preview','identify') or job.get('interactivePreview') is not True):
         raise ValueError('实时预览进程仅接受交互式预览')
     if job.get('clipEdits'):
         raise ValueError('测试版只能查看已有剪贴关系')
@@ -110,7 +110,7 @@ def run(job,folder,preview_cache=None):
         from learning import learn
         return learn(job,folder,progress)
     from document import open_document, export_project, describe_masks
-    if action not in ('scan','preview','save','prepare','edit','validate'):raise ValueError('测试版不支持此操作')
+    if action not in ('identify','scan','preview','save','prepare','edit','validate'):raise ValueError('测试版不支持此操作')
     src=Path(job['source']).resolve()
     if action=='save':
         dest=Path(job['dest']).resolve()
@@ -124,6 +124,12 @@ def run(job,folder,preview_cache=None):
     p,src,session,info=opener(job,folder,progress)
     lookup={item['id']:item for item in p.items}
     old=sum(row['points'] for row in p.items)
+    if action=='identify':
+        from overview import canvas_size
+        import layer_scope
+        key,=job['ids']
+        code=layer_scope.identify(p.image(key),lookup[key]['path'],p._records[key]['affine'],canvas_size(p))
+        return dict(detected=code)
     if action=='scan':
         from overview import build_overview
         view=build_overview(p,session,progress)
@@ -180,7 +186,14 @@ def run(job,folder,preview_cache=None):
     threshold=params['minLayerSize']
     # Decide whether a shared image is really cropped at this job's Alpha.
     # Previously saved/manual layers can carry a different Alpha setting.
-    p.clip_threshold=0 if action=='edit' and job.get('editOriginal') else params['alphaThreshold']
+    import layer_scope
+    forced=job.get('forceIds',[])
+    if not isinstance(forced,list) or any(action!='prepare' or key not in ids or key in edits for key in forced):
+        raise ValueError('只能重试本次未布点的图层')
+    p.clip_threshold=0
+    for rec in p._records.values():
+        rec.pop('clipThreshold',None)
+        rec.pop('cutout',None)
     for key in ids:
         if key in edits and action!='edit' and isinstance(edits[key],dict):
             p._records[key]['clipThreshold']=cutoff_value(edits[key].get('alphaThreshold',0))
@@ -204,14 +217,31 @@ def run(job,folder,preview_cache=None):
         try:
             if not item['safe']:raise ValueError(item['reason'])
             raw=p.image(k)
+            force=k in forced
+            if scope in ('global','single'):
+                rec=p._records[k]
+                options=settings.get(k,common)
+                scoped=layer_scope.resolve(raw,item['path'],rec['affine'],canvas,options)
+                layer_cutoff=scoped['profile']['params']['alphaThreshold']
+                if force:
+                    if profiles.for_category(scoped['profile'],scoped['category'])['outlineOnly']:
+                        raise ValueError('仅外轮廓不支持强行布点')
+                    layer_cutoff=0
+                if layer_cutoff:
+                    rec['clipThreshold']=layer_cutoff
+                    rec.pop('cutout',None)
+                    raw=p.image(k)
+                raw=layer_scope.artwork(raw)
+            elif scope=='preserved':
+                raw=layer_scope.artwork(raw)
             if scope in ('manual','preserved'):
                 cutoff=edits[k].get('alphaThreshold',0) if isinstance(edits[k],dict) else 0
             else:
-                cutoff=0 if scope=='original' else params['alphaThreshold']
+                cutoff=0 if scope=='original' else layer_cutoff
             im=active_image(raw,cutoff)
             applied[k]=cutoff
             scale=1.
-            if threshold and scope in ('global','single'):
+            if threshold and not force and scope in ('global','single'):
                 from overview import paint_size
                 size=paint_size(im)
                 if size<=threshold:
@@ -220,10 +250,17 @@ def run(job,folder,preview_cache=None):
             if scope in ('manual','preserved'):
                 # For batch carry-over, the native writer already checks
                 # intersections at final precision before publishing anything.
-                m,s=manual.validate(edits[k],im,affine,
+                m,s=manual.validate_carried(edits[k],im,affine,(lambda: p.original(k)) if scope=='preserved' and 'xy' in p._records[k] else None,
                                     check_crossings=scope!='preserved' or action!='save',
-                                    glued_source=p.original(k) if item.get('glued') else None)
+                                    glued_source=p.original(k) if item.get('glued') or (scope=='preserved' and p._records[k].get('cutout')) else None)
                 if scope=='preserved':s.update(category='preserved',type='保留已布')
+            elif force:
+                import weave, numpy as np
+                q,t,_=layer_scope.force_split(im,p.original(k),affine)
+                m=(q,t)
+                s=weave.summary(q,t)
+                _,peak=weave.raster(q,t,np.asarray(im.getchannel('A')))
+                s.update(category=scoped['category'],type='强行布点',lost=0,empty=int((peak==0).sum()),guides=0)
             elif scope=='original':
                 m,s=manual.original(p.original(k))
             else:
@@ -236,8 +273,8 @@ def run(job,folder,preview_cache=None):
                 anchor=plan.get(k,{}).get('leader',k)
                 layout=canvas_layout(im,p._records[anchor]['affine'],canvas,strength,params['sizeContrast'])
                 scale=layout['densityScale']
-                args=dict(settings.get(k,common),alphaThreshold=cutoff,**layout)
-                m,s=linked_mesh.generate(p,lookup,plan,k,im,args,canvas,pending_pairs)
+                args=dict(scoped,alphaThreshold=cutoff,**layout)
+                m,s=layer_scope.generate(p,lookup,plan,k,im,args,canvas,pending_pairs)
             s.update(alphaThreshold=cutoff,densityScale=round(scale,5))
             if (item.get('canUnlock') or p._records[k].get('cutout')) and action!='edit':
                 p.check_transfer(k,*m[:2])
@@ -279,6 +316,8 @@ def run(job,folder,preview_cache=None):
             # Editing a preview must start with the exact mesh shown to the user.
             result['mesh']=manual.pack(m,im.size,cutoff)
             return result
+    if not changes and action=='prepare' and job.get('reportSkipped') is True:
+        return dict(total=old,message=f'已跳过 {len(stats)} 层',records=stats,completedMeshes={})
     if not changes:
         reasons='\n'.join(dict.fromkeys(str(r['error']) for r in stats))
         raise ValueError(f'所选 {len(stats)} 层均已跳过，未写入文件。\n'+reasons[:550])
@@ -320,6 +359,7 @@ if __name__=='__main__':
     for stream in (sys.stdin,sys.stdout,sys.stderr):
         if stream is not None:stream.reconfigure(encoding='utf-8',errors='replace')
     if sys.argv[1]=='--preview-worker':
+        sys.stdin.reconfigure(encoding='utf-8-sig')
         from document import PreviewCache
         cache=PreviewCache()
         for line in sys.stdin:

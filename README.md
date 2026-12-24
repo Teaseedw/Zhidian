@@ -2,17 +2,25 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-**[Download Zhidian v0.3.3 for Windows x64 (ZIP)](https://github.com/Teaseedw/Zhidian/releases/download/v0.3.3/Zhidian-v0.3.3-Windows-x64.zip)** · [Release notes](https://github.com/Teaseedw/Zhidian/releases/tag/v0.3.3)
+**[Download Zhidian v0.3.4 for Windows x64 (ZIP)](https://github.com/Teaseedw/Zhidian/releases/download/v0.3.4/Zhidian-v0.3.4-Windows-x64.zip)** · [Release notes](https://github.com/Teaseedw/Zhidian/releases/tag/v0.3.4)
 
 <img align="right" src="docs/leg-warmer.png" width="330" alt="Leg warmer mesh with staggered outline rows and edges along the purple seam">
 
 Zhidian generates triangular meshes for artwork in existing Live2D Cubism `.cmo3` projects. It follows outlines, highlights, shadows and color boundaries. You can review one layer at a time, move individual vertices and save several batches together.
 
-**v0.3.3 beta** · Windows x64 · Chinese interface · Local processing
+**v0.3.4 beta** · Windows x64 · Chinese interface · Local processing
 
 In the leg warmer preview, the outside rows follow the hem. Inside the mesh, a chain of edges follows the purple seam through each bend.
 
-## What’s new in v0.3.3
+## What’s new in v0.3.4
+
+Zhidian now recognizes **eyelashes** separately from hair and fine lines. On tapered lashes and hair tips, both edges and the center line meet at a single vertex.
+
+In **高级参数** (Advanced settings), choose **仅外轮廓** (Outline only) for one or two rows along the outside edge, without texture fill. You can set the row count and Alpha threshold separately for each layer type.
+
+Use **图层 → 按默认参数布点** to mesh checked layers with saved defaults. Assign a shortcut in **配置 → 快捷键设置**. If meshing fails, you can retry just those layers by subdividing the original triangles.
+
+### Editing and recovery
 
 Press **↑ / ↓** in the layer list or preview to switch layers. Your checkmarks stay in place and each layer remembers its view.
 
@@ -31,7 +39,7 @@ Reopen the original project after a crash to recover confirmed meshes. Unconfirm
 
 ### Defaults
 
-Overall and interior density start at 0.5 and texture weight at 2. Save your preferences under **配置 → 更改默认设置**. The automatic vertex budget is 100 times the number of ArtMesh layers. Set the budget to 0 to remove the cap.
+Overall and interior density start at 0.5 with two edge rows, texture weight 2.5 and color boundary sensitivity 0.8. Save your preferences under **配置 → 更改默认设置**. The automatic vertex budget is 100 times the number of ArtMesh layers. Set the budget to 0 to remove the cap.
 
 Read the advanced settings and preview one layer before processing the rest. When a face outline and its base match in the same group, Zhidian reuses the outline vertices and adds a few interior points.
 

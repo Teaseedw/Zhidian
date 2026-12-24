@@ -152,6 +152,11 @@ internal sealed partial class Studio
             result.EdgeRoles=batch.Record.EdgeRoles;
             categoryName=batch.Record.Category;
         }
+        if(category.SelectedIndex==0&&!single.ContainsKey(current.Id)&&categoryName!=null&&Profile.Categories.ContainsKey(categoryName))
+        {
+            current.Detected=categoryName;
+            if(followDetected)ShowQuickSettings();
+        }
         result.RimIsAxis=categoryName=="stroke";
         tried.Add(current.Id);
         ForgetPreview(current);
@@ -160,7 +165,7 @@ internal sealed partial class Studio
         if(!automatic)canvas.Focus();
         UpdateDesktop();
         layers.Invalidate();
-        if(result.Stats?.TryGetValue("category",out var active)==true && !single.ContainsKey(current.Id))ShowProfile(active.GetString());
+        if(result.Stats?.TryGetValue("category",out var active)==true && !single.ContainsKey(current.Id))ShowProfile(categoryName);
         Inform(result.Message ?? "滚轮缩放，按住左键拖动，双击恢复适配。");
     }
 }

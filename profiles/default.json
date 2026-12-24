@@ -15,7 +15,12 @@
     "strokeSpacing": 1,
     "strokeMargin": 0,
     "textureWeight": 2.0,
-    "sizeContrast": 1.0
+    "sizeContrast": 1.0,
+    "outlineOnly": 0
   },
-  "overrides": {}
+  "overrides": {
+    "eyelash": {
+      "density": 0.7
+    }
+  }
 }

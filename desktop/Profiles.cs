@@ -24,7 +24,7 @@ internal sealed class DensityBox : NumericUpDown
     protected override void OnLostFocus(EventArgs e){wheel=0;base.OnLostFocus(e);}
 }
 
-internal sealed class LimitBox : NumericUpDown
+internal sealed class LimitBox : FocusNumber
 {
     public override void UpButton()
     {
@@ -39,9 +39,15 @@ internal sealed class LimitBox : NumericUpDown
 internal sealed record Setting(string Key,string Label,string Type,decimal Min,decimal Max,decimal Default,
                                decimal Step,string Unit,string Description,bool Overridable,string[] AppliesTo)
 {
-    [JsonIgnore] public bool IsChoice=>Key is "symmetryMode" or "fillBlank";
+    [JsonIgnore] public bool IsChoice=>Key is "outlineOnly" or "symmetryMode" or "fillBlank";
     [JsonIgnore] public string Range=>$"{Min:0.####}～{Max:0.####}";
     [JsonIgnore] public string Hint=>$"{Label}　{Range} {Unit}　默认 {Default}\r\n{Description}";
+    public bool Active(decimal mode)=>mode==0 || Key switch {
+        "contactOffset"=>mode==2,
+        "rows" or "innerDistance" or "edgeGap" or "smoothing" or "symmetryMode" or "detail"
+          or "textureWeight" or "guideSensitivity" or "fillBlank" or "fillSpacing"
+          or "strokeSpacing" or "strokeMargin"=>false, _=>true
+    };
     public string Caption(bool two)=>Key switch {
         "contactOffset"=>two?"内排离线稿":"中排离线稿",
         "outerDistance"=>two?"外排离线稿":"外排离中排",
@@ -56,8 +62,9 @@ internal sealed record Setting(string Key,string Label,string Type,decimal Min,d
     };
     public ComboBox Selector(NumericUpDown value,ToolTip tips)
     {
-        var selector=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName=Label};
+        var selector=new FocusChoice{DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName=Label};
         if(Key=="fillBlank")selector.Items.AddRange(["关闭","开启"]);
+        else if(Key=="outlineOnly")selector.Items.AddRange(["关闭","单层护边","双层护边"]);
         else selector.Items.AddRange(["自动识别","强制左右","强制上下","强制双轴","关闭对称"]);
         selector.SelectedIndex=(int)value.Value;
         selector.Enabled=value.Enabled;
@@ -70,7 +77,7 @@ internal sealed record Setting(string Key,string Label,string Type,decimal Min,d
     }
     public NumericUpDown Numeric(decimal value)
     {
-        NumericUpDown box=Key is "density" or "detail" ? new DensityBox() : Key=="limit" ? new LimitBox() : new NumericUpDown();
+        NumericUpDown box=Key is "density" or "detail" ? new DensityBox() : Key=="limit" ? new LimitBox() : new FocusNumber();
         box.DecimalPlaces=Type=="integer" ? 0 : 2;
         box.TextAlign=HorizontalAlignment.Right;
         box.AccessibleName=Label;
@@ -90,7 +97,7 @@ internal sealed class Profile
     public string? CaseLibrary { get; set; }
     [JsonIgnore] public static readonly Dictionary<string,string> Categories = new() {
         {"normal","普通图层"},{"face","面部细节"},{"hair","头发"},{"body","身体 / 衣物"},
-        {"skin","纯色皮肤"},{"jewel","珠宝饰品"},{"stroke","细线 / 绳带"},{"longHair","长发"}
+        {"skin","纯色皮肤"},{"jewel","珠宝饰品"},{"stroke","细线 / 绳带"},{"longHair","长发"},{"eyelash","睫毛"}
     };
     public static string Folder => Path.Combine(AppContext.BaseDirectory,"profiles");
     public static Setting[] Definitions { get; private set; }=[];
@@ -104,7 +111,7 @@ internal sealed class Profile
         Definitions=JsonSerializer.Deserialize<Setting[]>(File.ReadAllText(path),Format) ?? [];
         if(Definitions.Any(x=>x.Step<=0||x.Min>x.Default||x.Max<x.Default||x.AppliesTo==null) ||
            Definitions.Select(x=>x.Key).Distinct().Count()!=Definitions.Length ||
-           !new[]{"rows","density","detail","limit","minLayerSize","alphaThreshold","canvasAdapt","fillBlank","fillSpacing","symmetryMode","sizeContrast"}.All(key=>Definitions.Any(d=>d.Key==key)))
+           !new[]{"outlineOnly","rows","density","detail","limit","minLayerSize","alphaThreshold","canvasAdapt","fillBlank","fillSpacing","symmetryMode","sizeContrast"}.All(key=>Definitions.Any(d=>d.Key==key)))
             throw new InvalidDataException("参数定义不完整。请检查 profiles 文件夹。");
     }
     public static Setting ByKey(string key) => Definitions.First(x=>x.Key==key);
@@ -209,8 +216,11 @@ internal sealed class Profile
                 if(values.Count>0) profile.Overrides[k]=values;
             }
         }
+        if(!settings.TryGetProperty("outlineOnly",out _)&&!profile.Overrides.ContainsKey("eyelash"))
+            profile.SetOverride("eyelash","density",.7m);
         return profile;
     }
+    public decimal Effective(string code,string key)=>Overrides.GetValueOrDefault(code)?.GetValueOrDefault(key,Params[key])??Params[key];
     public void Write(string path)
     {
         if(!Path.GetExtension(path).Equals(".json",StringComparison.OrdinalIgnoreCase))
@@ -247,6 +257,7 @@ internal sealed class ProfileEditor : Form
     public ProfileEditor(Profile src,string active,bool defaults=false)
     {
         Edited=src.Clone();
+        WindowPlacement.Track(this,"parameters");
         Text=defaults?"更改默认设置":"高级参数与分类配置";
         if(defaults)
         {
@@ -288,7 +299,7 @@ internal sealed class ProfileEditor : Form
                 scroll.Controls.Add(selector);
             }
             var heading=d.Key switch {
-                "rows"=>"护边", "symmetryMode"=>"对称", "density"=>"密度与内部纹理",
+                "outlineOnly"=>"护边", "symmetryMode"=>"对称", "density"=>"密度与内部纹理",
                 "strokeSpacing"=>"细线和绳带", "limit"=>"整个工程", _=>null
             };
             if(heading!=null)
@@ -312,7 +323,7 @@ internal sealed class ProfileEditor : Form
                 if(refreshing)return;
                 if(Code=="")Edited.SetGlobal(d.Key,box.Value);
                 else if(check.Checked)Edited.SetOverride(Code,d.Key,box.Value);
-                if(d.Key is "rows" or "fillBlank")RefreshDistances();
+                if(d.Key is "outlineOnly" or "rows" or "fillBlank")RefreshDistances();
             };
         }
         MouseDown+=UseWheelForPage;
@@ -370,16 +381,17 @@ internal sealed class ProfileEditor : Form
     }
     private void RefreshDistances()
     {
-        bool two=Edited.Params["rows"]==2;
+        var guard=Edited.Effective(Code,"outlineOnly");
+        bool two=guard!=0||Edited.Effective(Code,"rows")==2;
         bool fill=fields.First(f=>f.d.Key=="fillBlank").value.Value!=0;
         foreach(var (d,check,box,key,_,note) in fields)
         {
             key.Text=d.Caption(two);
             var supported=Code==""||d.AppliesTo.Contains(Code);
-            bool active=supported && !(d.Key=="innerDistance"&&two || d.Key=="fillSpacing"&&!fill);
+            bool active=supported && d.Active(guard) && !(d.Key=="innerDistance"&&two || d.Key=="fillSpacing"&&!fill);
             check.Enabled=active;
             box.Enabled=active&&(Code==""||check.Checked);
-            note.Text=!supported?"这类图层不用这个设置。":
+            note.Text=!d.Active(guard)?"仅外轮廓下不使用此项。":!supported?"这类图层不用这个设置。":
                 d.Key=="fillSpacing"&&!fill?"已关闭空白处补点。":d.Explain(two);
             box.AccessibleName=key.Text;
             string hint=key.Text+"　"+d.Range+" "+d.Unit+"　默认 "+d.Default+"\r\n"+note.Text;
