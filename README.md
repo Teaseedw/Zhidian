@@ -63,6 +63,8 @@ dotnet run --project tests/MeshDraftTests
 
 The first build needs network access for dependencies and two checksum-verified Triangle source archives. Keep the entire `build-*/release/` folder together.
 
+The Windows build uses the pinned `ziglang` wheel to compile [distance.c](src/distance.c). It checks the DLL against SciPy before packaging. Running Python directly from a checkout uses SciPy when the DLL is absent. The packaged app needs no compiler.
+
 The WinForms app lives in [desktop](desktop), the Python engine in [src](src), and the presets and parameter definitions in [profiles](profiles). The [user guide](docs/使用说明.txt), [profile guide](docs/个人配置说明.md) and [change log](更新日志.txt) are in Chinese.
 
 ## Credits and licensing

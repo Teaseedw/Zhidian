@@ -227,7 +227,7 @@ def _skin(project,lookup,plan,k,im,opts,canvas):
     support=[]
     if opts['profile']['params']['fillBlank']:
         tree=cKDTree(q)
-        depth=distance_transform_edt(np.pad(alpha>0,1))[1:-1,1:-1]
+        depth=pixel_distances(np.pad(alpha>0,1))[1:-1,1:-1]
         for dx,dy in ((0,0),(0,-.23),(0,.23),(-.225,0),(.225,0)):
             pt=np.array([(x+u)/2+(u-x)*dx,(y+v)/2+(v-y)*dy])
             if depth[int(pt[1]),int(pt[0])]>.11*span and tree.query(pt)[0]>.08*span:

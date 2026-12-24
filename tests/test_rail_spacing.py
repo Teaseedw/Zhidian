@@ -46,6 +46,38 @@ class RailSpacing(unittest.TestCase):
         # An empty new triangle is never a valid way to meet the count.
         empty=np.zeros_like(alpha)
         self.assertEqual(len(paintmesh._pair_outer_bends((q,t,e,c),empty)[0]),len(q))
+    def test_dense_raster_matches_individual_faces(self):
+        # Mix clipped and off-image faces, both windings, shared pixel
+        # centres, subpixel slivers and boxes larger than the batch limit.
+        rng=np.random.default_rng(741)
+        alpha=rng.integers(0,256,(97,111),dtype=np.uint8)
+        origins=rng.integers(-10,112,(640,1,2))+.5
+        widths=np.resize([3,7,14,23,31,52],(640,1,1))
+        points=origins+rng.random((640,3,2))*widths
+        points[:3]=[[[.5,.5],[7.5,.5],[.5,7.5]],
+                    [[7.5,7.5],[7.5,.5],[.5,7.5]],
+                    [[4.49,1.5],[4.51,1.5],[4.5,8.5]]]
+        points=points.reshape(-1,2)
+        faces=np.arange(len(points)).reshape(-1,3)
+        for eps in (1e-7,1e-10):
+            cov,peaks=paintmesh.raster(points,faces,alpha,epsilon=eps)
+            expected=np.zeros_like(alpha)
+            for i,face in enumerate(faces):
+                tile,peak=paintmesh.raster(points,face[None,:],alpha,epsilon=eps)
+                expected|=tile
+                self.assertEqual(peaks[i],peak[0])
+            np.testing.assert_array_equal(cov,expected)
+
+    def test_boundary_clearance_matches_euclidean_threshold(self):
+        rng=np.random.default_rng(925)
+        for shape in [(1,9),(33,29)]:
+            for fraction in (0,.7,.99,1):
+                mask=rng.random(shape)<fraction
+                distances=paintmesh.pixel_distances(mask)
+                for radius in (1.75,2.,np.sqrt(5),3.9,4.,8.5):
+                    np.testing.assert_array_equal(paintmesh._clear_of_boundary(mask,radius),
+                                                  distances>radius)
+
     def test_pixel_distances_match_scipy(self):
         # Include an all-painted layer and a very long narrow strip whose
         # squared diagonal exceeds the signed 32-bit integer range.

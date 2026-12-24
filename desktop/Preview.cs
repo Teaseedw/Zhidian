@@ -2,11 +2,18 @@ namespace PointStudio;
 
 internal sealed partial class Studio
 {
-    private static Bitmap? ReadArtwork(string? path)
+    internal static Bitmap? ReadArtwork(string? path)
     {
         if(!File.Exists(path))return null;
-        try{using var sourceImage=new Bitmap(path);return new Bitmap(sourceImage);}
-        catch(Exception e) when(e is IOException or ArgumentException or System.Runtime.InteropServices.ExternalException){return null;}
+        try
+        {
+            // A superseded preview may be deleted during a background decode.
+            using var file=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete);
+            using var sourceImage=new Bitmap(file);
+            return new Bitmap(sourceImage);
+        }
+        catch(Exception e) when(e is IOException or UnauthorizedAccessException or ArgumentException or
+            OutOfMemoryException or System.Runtime.InteropServices.ExternalException){return null;}
     }
     private MeshData? PreviewInput(Layer item)=>manual.GetValueOrDefault(item.Id)??
         (prepared.TryGetValue(item.Id,out var staged)&&!RecomputePrepared(item.Id)?staged:null);
@@ -43,7 +50,9 @@ internal sealed partial class Studio
         var previous=automaticPreview;
         automaticPreview=null;
         if(previous==null)return;
-        previous.Cancel();
+        // Mark the reply stale immediately. Let the cancellation callbacks
+        // stop the worker process without blocking the layer click.
+        _=previous.CancelAsync();
         if(!IsDisposed&&!Disposing&&state.Text==refreshMessage)Inform("已取消切层预览。");
     }
     private bool CanAutoPreview(Layer item)=>!closeRequested&&!IsDisposed&&job==null&&meshEditor==null
@@ -78,6 +87,31 @@ internal sealed partial class Studio
     }
     private bool HasCurrentPreview(Layer item)=>canvas.ResultMesh!=null&&item.LastPreview is {} last&&PreviewValid(item,last);
 
+    // Decode before releasing the explicit job or accepting an automatic
+    // preview. A superseded reply owns its images until the UI takes them.
+    private sealed class PreviewImages : IDisposable
+    {
+        public Bitmap? Art,Mask;
+        public async Task Read(Reply reply,CancellationToken token)
+        {
+            if(reply.Artwork==null&&reply.Filtered==null)return;
+            try
+            {
+                await Task.Run(()=>{
+                    Art=ReadArtwork(reply.Artwork);
+                    if(!token.IsCancellationRequested)Mask=ReadArtwork(reply.Filtered);
+                },token);
+                token.ThrowIfCancellationRequested();
+            }
+            catch
+            {
+                DiscardPreviewFiles(reply);
+                throw;
+            }
+        }
+        public void Dispose(){Art?.Dispose();Mask?.Dispose();}
+    }
+
     private async Task RunBackgroundPreview(Layer target)
     {
         if(layers.Current is not {} current||target!=current||!CanAutoPreview(current))return;
@@ -92,6 +126,8 @@ internal sealed partial class Studio
             // Unlike an explicit F5, background work must leave the controls
             // enabled. Each new edit cancels the worker and supersedes its reply.
             var result=await Task.Run(()=>Engine.Run(request,new Progress<Update>(),own.Token),own.Token);
+            using var images=new PreviewImages();
+            await images.Read(result,own.Token);
             if(automaticPreview!=own||!CanAutoPreview(current))
             {
                 DiscardPreviewFiles(result);
@@ -102,7 +138,7 @@ internal sealed partial class Studio
                 DiscardPreviewFiles(result);
                 throw new InvalidDataException("源工程已改变或被移走，请重新打开。");
             }
-            DisplayPreview(current,result,true);
+            DisplayPreview(current,result,images,true);
         }
         catch(Exception ex)
         {
@@ -116,18 +152,17 @@ internal sealed partial class Studio
     private async Task Preview()
     {
         if(job!=null||meshEditor!=null||layers.Current is not {Safe:true} current||Small(current))return;
-        var result=await RunTask(PreviewRequest(current),"正在生成图层预览…");
+        using var images=new PreviewImages();
+        var result=await RunTask(PreviewRequest(current),"正在生成图层预览…",images);
         if(result==null)return;
         if(closeRequested||layers.Current!=current){DiscardPreviewFiles(result);return;}
-        DisplayPreview(current,result,false);
+        DisplayPreview(current,result,images,false);
     }
-    private void DisplayPreview(Layer current,Reply result,bool automatic)
+    private void DisplayPreview(Layer current,Reply result,PreviewImages images,bool automatic)
     {
-        var art=ReadArtwork(result.Artwork);
-        var mask=ReadArtwork(result.Filtered);
-        if(result.Artwork!=null&&art==null||result.Filtered!=null&&mask==null)
+        if(result.Artwork!=null&&images.Art==null||result.Filtered!=null&&images.Mask==null)
         {
-            art?.Dispose();mask?.Dispose();DiscardPreviewFiles(result);
+            DiscardPreviewFiles(result);
             const string error="未能读取图层原画，保留上次预览。";
             if(automatic)Inform(error);else Fail(error);
             return;
@@ -156,7 +191,8 @@ internal sealed partial class Studio
         tried.Add(current.Id);
         ForgetPreview(current);
         current.LastPreview=new PreviewSnapshot(GeometryKey(current.Id),PreviewInput(current),result);
-        canvas.LoadResult(result,art,mask,keepMask);
+        canvas.LoadResult(result,images.Art,images.Mask,keepMask);
+        images.Art=images.Mask=null;
         if(!automatic)canvas.Focus();
         UpdateDesktop();
         layers.Invalidate();

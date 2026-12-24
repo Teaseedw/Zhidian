@@ -201,15 +201,17 @@ internal sealed partial class Studio
         CancelNavigation();
         if(item?.LastPreview is {} last&&!PreviewValid(item,last))ForgetPreview(item);
         var cached=item?.LastPreview?.Reply;
-        Bitmap? raw=ReadArtwork(cached?.Artwork??item?.Original);
-        Bitmap? mask=ReadArtwork(cached?.Filtered);
-        if(cached?.Filtered!=null&&mask==null)ForgetPreview(item!);
-        if(item!=null&&raw==null)
+        var path=cached?.Artwork??item?.Original;
+        string? filter=cached?.Filtered;
+        bool defer=filter!=null&&MeshView.Large(item!)&&File.Exists(filter);
+        Bitmap? mask=defer?null:ReadArtwork(filter);
+        if(filter!=null&&!defer&&mask==null)ForgetPreview(item!);
+        canvas.LoadLayer(item,path,mask,defer?filter:null);
+        if(item!=null&&!canvas.HasImage)
         {
             canvas.Headline="未找到可显示的原图";
             canvas.Caption=item.Safe?"可双击尝试生成网格预览。":item.Reason;
         }
-        canvas.LoadLayer(item,raw,mask);
     }
     private void RecordResults(Reply result)
     {

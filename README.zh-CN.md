@@ -63,6 +63,8 @@ dotnet run --project tests/MeshDraftTests
 
 首次构建需要联网下载依赖和两份 Triangle 源码压缩包。脚本会校验压缩包。输出在 `build-*/release/`，运行时请保留完整文件夹。
 
+Windows 构建脚本使用依赖清单中的 `ziglang` 编译 [distance.c](src/distance.c)，打包前会对照 SciPy 验证距离场。直接运行 Python 源码时，缺少该 DLL 会自动使用 SciPy。运行打包版无需安装编译器。
+
 [desktop](desktop) 是桌面界面，[src](src) 是布点引擎，[profiles](profiles) 存放预设和参数定义。
 
 [使用说明](docs/使用说明.txt) · [个人配置说明](docs/个人配置说明.md) · [更新日志](更新日志.txt)
