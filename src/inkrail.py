@@ -61,7 +61,7 @@ def smooth_inside(raw,smooth,field,bias):
     return curve
 
 
-def fit_paint(loop, rgba, pad, ink, peak, contact_offset=1.):
+def fit_paint(loop, rgba, pad, ink, peak, contact_offset=1., *, alpha=None):
     """Track the first painted band along inward normals, in source pixels.
 
     Start on a shallow inset, measure the local half-alpha edge and then
@@ -87,7 +87,8 @@ def fit_paint(loop, rgba, pad, ink, peak, contact_offset=1.):
     def samples(plane,uv):
         return nd.map_coordinates(plane,uv,output=np.float32,order=1,mode='grid-constant',cval=0.)
     steps=np.arange(-3.,.51,.5)
-    alpha=rgba[:,:,3]
+    # The contour pass normalizes only alpha. Keep RGB in the source image.
+    if alpha is None:alpha=rgba[:,:,3]
     test=samples(alpha,coords(steps[None,:]))
     cutoff=.5*peak
     idx=np.where((test[:,:-1]<cutoff)&(test[:,1:]>=cutoff),np.arange(len(steps)-1),-1).max(1)
@@ -109,8 +110,8 @@ def fit_paint(loop, rgba, pad, ink, peak, contact_offset=1.):
         for xx in (x0,x0+1):
             valid=(xx>=0)&(xx<w)&(yy>=0)&(yy<h)
             weight=((1.-abs(yy-y))*(1.-abs(xx-x)))[valid]
-            px=rgba[yy[valid],xx[valid]]
-            rgb[valid]+=px[:,:3]*(weight*px[:,3])[:,None]
+            iy,ix=yy[valid],xx[valid]
+            rgb[valid]+=rgba[iy,ix,:3]*(weight*alpha[iy,ix])[:,None]
     rgb/=np.maximum(1.,strength[:,:,None])
     # A true ink edge may start with a translucent light fringe. Compare
     # with the strongest local ink, not just the first anti-aliased sample.

@@ -226,11 +226,16 @@ internal static class Engine
         {
             var job = Path.Combine(temp.FullName, "request.json");
             var output = Path.Combine(temp.FullName, "result.json");
-            await File.WriteAllTextAsync(job, JsonSerializer.Serialize(request, Json), Utf8, cancel).ConfigureAwait(false);
+            // Large scans and batches contain meshes for the entire project.
+            // Stream UTF-8 directly and close the job before starting the worker.
+            await using (var stream = new FileStream(job, FileMode.Create, FileAccess.Write, FileShare.None, 16384, true))
+                await JsonSerializer.SerializeAsync(stream, request, Json, cancel).ConfigureAwait(false);
             bool interactive=request.InteractivePreview&&request.Action=="preview";
             int exitCode=await Execute(exe,job,interactive,progress,cancel).ConfigureAwait(false);
             cancel.ThrowIfCancellationRequested();
-            var reply = JsonSerializer.Deserialize<Reply>(await File.ReadAllTextAsync(output, Utf8, cancel), Json);
+            Reply? reply;
+            await using (var stream = new FileStream(output, FileMode.Open, FileAccess.Read, FileShare.Read, 16384, true))
+                reply = await JsonSerializer.DeserializeAsync<Reply>(stream, Json, cancel).ConfigureAwait(false);
             if (reply == null || !reply.Ok || exitCode != 0)
                 throw new InvalidDataException(reply?.Error ?? reply?.Message ?? "处理工程失败，请检查源文件和布点设置。");
             if(interactive)

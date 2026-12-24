@@ -11,14 +11,43 @@ import weave
 import symmetric_mesh
 import profiles
 
+def _strips(height,width):
+    # Limit transient crop, comparison and reversed-row buffers on large PSDs.
+    rows=max(1,262144//width)
+    for top in range(0,height,rows):
+        yield slice(top,min(top+rows,height))
+
+
 def _ink(image,box):
-    pixels=np.array(image.crop(box).convert("RGBA"))
-    # Alpha-zero RGB data cannot affect the artwork.
-    pixels[pixels[:,:,3]==0]=0
+    x,y,u,v=box
+    pixels=np.empty((v-y,u-x,4),np.uint8)
+    for rows in _strips(v-y,u-x):
+        crop=image.crop((x,y+rows.start,u,y+rows.stop))
+        block=pixels[rows]
+        block[:]=np.asarray(crop if crop.mode=='RGBA' else crop.convert('RGBA'))
+        # Alpha-zero RGB data cannot affect the artwork.
+        block[block[:,:,3]==0]=0
     return pixels
 
 def _fingerprint(a):
-    return hashlib.blake2b(a.tobytes(),digest_size=24).hexdigest()
+    if a.flags.c_contiguous:
+        return hashlib.blake2b(a,digest_size=24).hexdigest()
+    digest=hashlib.blake2b(digest_size=24)
+    for rows in _strips(*a.shape[:2]):
+        digest.update(np.ascontiguousarray(a[rows]))
+    return digest.hexdigest()
+
+def _same_pixels(a,b):
+    return a.shape==b.shape and all(np.array_equal(a[rows],b[rows]) for rows in _strips(*a.shape[:2]))
+
+def _colors_match(a,b):
+    for rows in _strips(*a.shape[:2]):
+        left,right=a[rows],b[rows]
+        both=np.minimum(left[:,:,3],right[:,:,3])
+        for j in range(3):
+            if np.any(np.abs(left[:,:,j].astype(np.int32)-right[:,:,j])*both>510):
+                return False
+    return True
 
 def _near_axis(a,path):
     """Allow antialiasing on a face contour, never a one-sided color feature."""
@@ -37,10 +66,7 @@ def _near_axis(a,path):
             if err.sum()>.32*alpha.sum():continue
             if np.any((alpha>4)&(maximum_filter(other,7)==0)):continue
             if np.any((err>4)&(maximum_filter(255-alpha,5)==0)&(maximum_filter(255-other,5)==0)):continue
-        both=np.minimum(alpha,other)
-        if any(np.any(np.abs(a[:,:,j].astype(np.int32)-b[:,:,j])*both>510) for j in range(3)):
-            continue
-        return axis
+        if _colors_match(a,b):return axis
     return ''
 
 def describe(im,path):
@@ -51,7 +77,7 @@ def describe(im,path):
     normal=_fingerprint(a)
     reverse=_fingerprint(a[:,::-1])
     x=w>=2 and normal==reverse
-    y=h>=2 and np.array_equal(a,a[::-1])
+    y=h>=2 and _same_pixels(a,a[::-1])
     axis='xy' if x and y else 'x' if x else 'y' if y else ''
     return dict(box=list(box),normal=normal,reverse=reverse,
                 axis=axis or _near_axis(a,path),exact=bool(axis))
@@ -239,7 +265,7 @@ def _pair(project,lookup,plan,key,image,opts,pending_pairs):
         a=dict(a,box=image.getchannel('A').getbbox())
         b=dict(b,box=other.getchannel('A').getbbox())
     pixels=_ink(image,a['box'])
-    if not np.array_equal(pixels[:,::-1],_ink(other,b['box'])):
+    if not _same_pixels(pixels[:,::-1],_ink(other,b['box'])):
         raise ValueError('镜像层贴图发生变化，请重新打开工程')
     mirror=a['flipped']
     if mirror:pixels=pixels[:,::-1].copy()

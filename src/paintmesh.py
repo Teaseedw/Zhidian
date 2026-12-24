@@ -5,6 +5,7 @@ middle ink contour. Independent connected islands and guide paths retain
 explicit mesh edges. Separate stroke code handles line-only artwork.
 """
 import math
+from pathlib import Path
 import numpy as np
 from scipy import ndimage as nd
 from scipy.spatial import cKDTree
@@ -59,7 +60,37 @@ def raster(xy, T, alpha, *, epsilon=1e-7):
     hi = np.minimum(np.floor(p.max(1)+1e-6).astype(int)+1, [w,h])
     diff = np.roll(p,-1,1)-p
     diff[orient(xy,T)<0]*=-1
-    for i in np.flatnonzero(np.all(hi>lo, axis=1)):
+    active = np.flatnonzero(np.all(hi>lo, axis=1))
+    if len(active)>=64:
+        # Small faces dominate dense meshes. Group similar bounding boxes
+        # so that even with padding each batch has at most 65536 samples.
+        span = (hi-lo).max(axis=1)
+        for side in (8,16,32):
+            small = span[active]<=side
+            ids = active[small]
+            if len(ids)<16:
+                continue
+            active = active[~small]
+            batch = 65536//(side*side)
+            offset = np.arange(side)
+            for first in range(0,len(ids),batch):
+                faces = ids[first:first+batch]
+                x = lo[faces,0,None]+offset
+                y = lo[faces,1,None]+offset
+                mask = (y[:,:,None]<hi[faces,1,None,None]) & (x[:,None,:]<hi[faces,0,None,None])
+                for j in range(3):
+                    lhs = (y-p[faces,j,1,None])*diff[faces,j,0,None]
+                    rhs = (x-p[faces,j,0,None])*diff[faces,j,1,None]-epsilon
+                    mask &= lhs[:,:,None]>=rhs[:,None,:]
+                # nonzero emits face-major runs. Empty faces retain peak 0,
+                # and a shared pixel contributes to every touching face.
+                f,r,c = np.nonzero(mask)
+                if len(f):
+                    yy,xx = y[f,r],x[f,c]
+                    cov[yy,xx] = 1
+                    starts = np.r_[0,np.flatnonzero(np.diff(f))+1]
+                    peak[faces[f[starts]]] = np.maximum.reduceat(alpha[yy,xx],starts)
+    for i in active:
         x0, y0 = lo[i]
         x1, y1 = hi[i]
         x = np.arange(x0, x1, dtype=float)
@@ -84,7 +115,9 @@ def _rings(field, level):
     pos = field > level
     a = pos[:-1,:-1].astype(np.uint8)
     for v in (pos[:-1,1:],pos[1:,1:],pos[1:,:-1]):
-        a = (a<<1) | v
+        a <<= 1
+        a |= v
+    del pos,v
     yy,xx = np.where((a!=0)&(a!=15))
     graph = {}
     # Edge order along each square is top, right, bottom, left.
@@ -97,6 +130,7 @@ def _rings(field, level):
             u,v = ids[e[j]],ids[e[j+1]]
             graph.setdefault(u,[]).append(v)
             graph.setdefault(v,[]).append(u)
+    del a,yy,xx
     while graph:
         key = next(iter(graph))
         seq=[]
@@ -285,6 +319,41 @@ def chains(mask):
             if len(path)>2:
                 y,x=np.divmod(path,W);res.append(np.c_[x+.5,y+.5])
     return res
+
+
+def _ridge_contrast(channels, possible, mag, nx, ny, offset):
+    # Bound the coordinate arrays on textured layers. Always sample the whole
+    # field, including neighbours across the boundary between two row blocks.
+    contrast=np.zeros_like(mag)
+    rows=max(1,131072//mag.shape[1])
+    for top in range(0,len(mag),rows):
+        iy,ix=np.nonzero(possible[top:top+rows])
+        if not len(iy):continue
+        iy+=top
+        Y,X=iy.astype(np.float32),ix.astype(np.float32)
+        vy,vx=ny[iy,ix],nx[iy,ix]
+        def sample(v,d):
+            return nd.map_coordinates(v,[Y+d*vy,X+d*vx],order=1,mode='nearest')
+        center=mag[iy,ix]
+        peak=(center>=sample(mag,1.07))&(center>=sample(mag,-1.07))
+        if not peak.any():continue
+        Y,X,vy,vx=Y[peak],X[peak],vy[peak],vx[peak]
+        contrast[iy[peak],ix[peak]]=np.sqrt(sum((sample(ch,offset)-sample(ch,-offset))**2 for ch in channels))
+    return contrast
+
+
+def _clear_of_boundary(mask, radius):
+    # Only the threshold is needed here. For short distances a disk
+    # erosion tests the same pixel centres without building a full EDT.
+    # All-foreground arrays use SciPy's special virtual background.
+    if radius>=4 or mask.all():
+        return pixel_distances(mask)>radius
+    r=math.floor(radius)
+    y,x=np.ogrid[-r:r+1,-r:r+1]
+    disk=np.sqrt(x*x+y*y)<=radius
+    return nd.binary_erosion(mask,structure=disk,border_value=1)
+
+
 def color_curves(rgb,alpha,spacing,hair,skin,sensitivity=1.):
     H,W=alpha.shape;factor=min(1.,1100/max(H,W));size=(max(1,round(W*factor)),max(1,round(H*factor)))
     if min(size)<4:return []
@@ -300,6 +369,7 @@ def color_curves(rgb,alpha,spacing,hair,skin,sensitivity=1.):
     weight=np.maximum(sm,.0001)
     channels=[nd.gaussian_filter(ch.astype(np.float32)*a,scale)/weight for ch in rgb.transpose(2,0,1)]
     channels.append(sm*110)
+    del weight,sm
     offset=np.clip(spacing*factor*.17,1.35,3.75)
     # A bilinear sample only sees the pixels within ceil(offset). Where
     # every channel is constant over that square, contrast is exactly zero.
@@ -309,30 +379,22 @@ def color_curves(rgb,alpha,spacing,hair,skin,sensitivity=1.):
         changed[:,1:] |= ch[:,1:]!=ch[:,:-1]
     if not changed.any():return []
     possible=nd.maximum_filter(changed,size=2*math.ceil(offset)+1)
-    possible &= nd.distance_transform_edt(a>max(.035,.21*a.max()))>max(1.75,.14*spacing*factor)
+    possible &= _clear_of_boundary(a>max(.035,.21*a.max()),max(1.75,.14*spacing*factor))
     if not possible.any():return []
     # Accumulate the structure tensor one channel at a time instead of
     # materializing both gradients of a full H x W x 4 array.
     xx=np.zeros_like(a);yy=np.zeros_like(a);xy=np.zeros_like(a)
+    del a,changed
     for ch in channels:
         dy,dx=np.gradient(ch)
         xx+=dx*dx;yy+=dy*dy;xy+=dx*dy
     ang=.5*np.arctan2(2*xy,xx-yy);nx=np.cos(ang);ny=np.sin(ang)
     mag=np.sqrt(np.maximum(0,.5*(xx+yy+np.hypot(xx-yy,2*xy))))
-    del xx,yy,xy,dx,dy,ang
+    del xx,yy,xy,dx,dy,ang,ch
     # Test local maxima first, then take the eight colour samples only at
     # those maxima. Keep float32 coordinates for the original subpixel fit.
-    iy,ix=np.nonzero(possible)
-    def sample(v,d):
-        return nd.map_coordinates(v,[Y+d*vy,X+d*vx],order=1,mode='nearest')
-    Y,X=iy.astype(np.float32),ix.astype(np.float32)
-    vy,vx=ny[iy,ix],nx[iy,ix]
-    center=mag[iy,ix]
-    peak=(center>=sample(mag,1.07))&(center>=sample(mag,-1.07))
-    if not peak.any():return []
-    Y,X,vy,vx=Y[peak],X[peak],vy[peak],vx[peak]
-    contrast=np.zeros_like(a)
-    contrast[iy[peak],ix[peak]]=np.sqrt(sum((sample(ch,offset)-sample(ch,-offset))**2 for ch in channels))
+    contrast=_ridge_contrast(channels,possible,mag,nx,ny,offset)
+    del channels,possible
     # Change both hysteresis gates together. Flat areas keep a nonzero
     # rejection threshold even at maximum guide sensitivity.
     loose=contrast>((3.35 if hair else 4.15)/sensitivity)
@@ -599,9 +661,12 @@ def _fill_gaps(g,alpha,sd,pad,pitch,inset,stride,ref,near,first_support):
     if near is None and g.edges:
         samples=_band_samples(np.asarray(g.points),np.asarray(list(g.edges)),max(.5,.19*pitch))
         near=cKDTree(samples)
-    clearance=ref.query(p)[0]
+    # These are independent exact nearest-distance queries. Limit worker
+    # creation to large probe grids and leave small layers single-threaded.
+    workers=min(4,1+len(p)//32768)
+    clearance=ref.query(p,workers=workers)[0]
     if near is not None:
-        clearance=np.minimum(clearance,near.query(p)[0])
+        clearance=np.minimum(clearance,near.query(p,workers=workers)[0])
     radius=np.zeros(valid.shape)
     radius[y,x]=clearance
     # Sparse body presets use large strides. Do not dismiss a valid
@@ -887,7 +952,7 @@ def _fringe_mask(a,lab,objects,step):
           and a[objects[i]][lab[objects[i]]==i+1].max()<=limit]
     if not tiny:return None
     dust=np.isin(lab,tiny)
-    dist=nd.distance_transform_edt((a==0)|dust)
+    dist=pixel_distances((a==0)|dust)
     near=[v for v in tiny if dist[objects[v-1]][lab[objects[v-1]]==v].max()<=1.28*step]
     if not near or len(near)>64:return None
     return near,dist
@@ -955,18 +1020,79 @@ def _taper_banks(q,pitch,alpha):
     return np.array(out)
 
 
-def _distance32(mask):
+def _load_distance_kernel(library=Path(__file__).resolve().with_name('_distance.dll')):
+    # The Windows build places the DLL beside this module. A source checkout
+    # without the accelerator continues to use the SciPy implementation.
+    import ctypes
+    if not library.is_file():
+        return None
+    try:
+        fn=ctypes.CDLL(str(library)).distance_squared
+    except (OSError,AttributeError):
+        return None
+    fn.argtypes=[np.ctypeslib.ndpointer(np.bool_,ndim=2,flags='C_CONTIGUOUS'),
+                 ctypes.c_int,ctypes.c_int,
+                 np.ctypeslib.ndpointer(np.int32,ndim=2,flags='C_CONTIGUOUS'),
+                 np.ctypeslib.ndpointer(np.int32,ndim=1,flags='C_CONTIGUOUS')]
+    fn.restype=None
+    return fn
+
+
+_distance_kernel=_load_distance_kernel()
+
+
+def _sqrt_distances(squared,dtype):
+    # Reuse the int32 storage for float32. Chunk the conversion to avoid
+    # a full float64 temporary when NumPy detects overlapping buffers.
+    out=squared.view(np.float32) if dtype==np.float32 else np.empty(squared.shape,dtype)
+    for start in range(0,len(squared),128):
+        rows=slice(start,start+128)
+        np.sqrt(squared[rows],dtype=np.float64,out=out[rows])
+    return out
+
+
+def pixel_distances(mask,dtype=np.float64):
     """Euclidean pixel distances without two dense coordinate grids."""
     h,w=mask.shape
     if h*h+w*w>np.iinfo(np.int32).max:
-        return nd.distance_transform_edt(mask).astype(np.float32)
+        return nd.distance_transform_edt(mask).astype(dtype,copy=False)
+    if _distance_kernel is not None and h and w and mask.dtype==np.bool_:
+        squared=np.empty((h,w),np.int32)
+        _distance_kernel(np.ascontiguousarray(mask),h,w,squared,np.empty(4*w,np.int32))
+        return _sqrt_distances(squared,dtype)
     y,x=nd.distance_transform_edt(mask,return_distances=False,return_indices=True)
     y-=np.arange(h,dtype=np.int32)[:,None]
     x-=np.arange(w,dtype=np.int32)
     y*=y
     x*=x
     y+=x
-    return np.sqrt(y,dtype=np.float64,out=np.empty(mask.shape,np.float32))
+    del x
+    return _sqrt_distances(y,dtype)
+
+
+def _distance32(mask):
+    return pixel_distances(mask,np.float32)
+
+
+def _smooth_field(field,sigma,output=None):
+    """Same two Gaussian passes as ndimage, parallel over independent lines."""
+    if field.size<4*1024*1024:
+        return nd.gaussian_filter(field,sigma,output=output)
+    from concurrent.futures import ThreadPoolExecutor
+    if output is None:
+        output=np.empty_like(field)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for axis in (0,1):
+            # Never split a line along its filter axis. Keep the float32
+            # intermediate and wait for every column before filtering rows.
+            chunks=np.array_split(field,4,axis=1-axis)
+            targets=np.array_split(output,4,axis=1-axis)
+            jobs=[pool.submit(nd.gaussian_filter1d,src,sigma,axis=axis,output=dst)
+                  for src,dst in zip(chunks,targets)]
+            for job in jobs:
+                job.result()
+            field=output
+    return output
 
 
 def _contour_graph(rgba, step, rows, kind, detail, *, edge_spacing=1.,
@@ -994,26 +1120,37 @@ def _contour_graph(rgba, step, rows, kind, detail, *, edge_spacing=1.,
     silhouette=a
     if fringe is not None:
         silhouette=np.where(np.isin(lab,fringe[0]),0,a)
+    # An isolated large component needs neither fringe nor island lookups.
+    if len(objects)==1 and np.prod([s.stop-s.start for s in objects[0]])>step**2*3:
+        lab=None
     A=np.pad(silhouette,pad)
     # A global cutoff cuts across the middle of fading locks. Compare
     # with nearby paint while keeping the original support for coverage.
     local=nd.maximum_filter(silhouette,size=11)
     peak=float(a.max())
-    tone=rgba.copy()
-    tone[:,:,3]=np.rint(255.*silhouette/np.maximum(local,.18*peak)).astype(np.uint8)
-    relative=np.pad(tone[:,:,3],pad)
-    sm=nd.gaussian_filter(relative.astype(np.float32),np.clip(.056*step,.48,1.4))
+    # Both inputs are bytes. Evaluate the same float64 expression once per
+    # pair of alpha values, without two image-sized float64 temporaries.
+    levels=np.arange(256,dtype=np.uint8)
+    table=np.rint(255.*levels[:,None]/np.maximum(levels,.18*peak)).astype(np.uint8)
+    tone=table[silhouette,local]
+    del local,silhouette
+    relative=np.pad(tone,pad)
+    sm=relative.astype(np.float32)
+    _smooth_field(sm,np.clip(.056*step,.48,1.4),output=sm)
     core=sm>.45*sm.max()
     # The ink cutoff, blurred core and nontransparent mask often agree on
     # crisp artwork. Reuse a transform only for identical pixel masks.
     solid=relative>=115
+    del sm,relative
     ink=_distance32(solid)
     reach=float(ink.max())
     gap=min(gap,max(1.8,.43*reach))
     inside=ink if np.array_equal(solid,core) else _distance32(core)
+    del solid
     exterior=_distance32(~core)
-    sd=nd.gaussian_filter(inside-exterior,np.clip(.10*step,.6,3.4))
-    del inside,solid,relative,sm,local
+    sd=np.subtract(inside,exterior,out=None if inside is ink else inside)
+    del inside
+    _smooth_field(sd,np.clip(.10*step,.6,3.4),output=sd)
     outside=min(.35*step*edge_gap,max(2.35,.43*reach))
     if reach<=3.1:
         outside=max(outside,min(4.35,.32*step*edge_gap))
@@ -1028,15 +1165,20 @@ def _contour_graph(rgba, step, rows, kind, detail, *, edge_spacing=1.,
     # Blur much less than the margin. A blur wider than an isolated
     # stroke can erase its outside loop and force pixel-centre repairs.
     if not np.array_equal(core,A>0):
+        del exterior
         exterior=_distance32(A==0)
-    ext=-nd.gaussian_filter(exterior,min(.10*step,.30*safety,3.4))
+    core_count=np.count_nonzero(core)
+    del core
+    _smooth_field(exterior,min(.10*step,.30*safety,3.4),output=exterior)
+    ext=np.negative(exterior,out=exterior)
     del exterior
-    outer=np.maximum(sd+gap-.55,ext+max(2.35,outside+(.6 if kind=='hair' else 0)))
+    outer=sd+gap
+    outer-=.55
+    np.maximum(outer,ext+max(2.35,outside+(.6 if kind=='hair' else 0)),out=outer)
     # Constrain the contact rail using the unblurred working alpha too.
     bias=1.50
     if reach<step*.60:
-        sd=np.where(ink>0,np.maximum(sd,ink-.5),sd)
-    contact=nd.gaussian_filter(ink,.56)
+        np.maximum(sd,ink-.5,out=sd,where=ink>0)
     contact_offset=min(contact_offset,max(1.,.34*reach))
     # Round away unsupported whiskers on the contact path only. The
     # outer path still encloses every source texel. Bound the opening
@@ -1050,9 +1192,12 @@ def _contour_graph(rgba, step, rows, kind, detail, *, edge_spacing=1.,
     radius=min(.235*pitch,.62*reach,2.55 if kind in ('hair','face') else 15.)
     if radius>2.6:
         setback=_distance32(ink<radius)
-        cap=bias+radius-1.05-nd.gaussian_filter(setback,.85)
-        contact=np.minimum(contact,cap)
-        del setback,cap
+        _smooth_field(setback,.85,output=setback)
+        np.subtract(bias+radius-1.05,setback,out=setback)
+    contact=_smooth_field(ink,.56)
+    if radius>2.6:
+        np.minimum(contact,setback,out=contact)
+        del setback
     min_length=max(3,min(step,reach*1.5)*1.35)
     def hole_at_top(line,field):
         top=line[np.argmin(line[:,1])]
@@ -1068,7 +1213,7 @@ def _contour_graph(rgba, step, rows, kind, detail, *, edge_spacing=1.,
             if ln<min_length or (ln<4.4*pitch and hole_at_top(line,contact)):
                 continue
             loop=_smooth_loop(line,min(step,7.5),smoothing,ink=ink,bias=bias)
-            loop=inkrail.fit_paint(loop,tone,pad,ink,255.,contact_offset)
+            loop=inkrail.fit_paint(loop,rgba,pad,ink,255.,contact_offset,alpha=tone)
             fair=nd.gaussian_filter1d(loop,sigma,axis=0,mode='wrap')
             yield inkrail.smooth_inside(loop,fair,ink,bias)
 
@@ -1077,7 +1222,7 @@ def _contour_graph(rgba, step, rows, kind, detail, *, edge_spacing=1.,
     if thread:
         # Both banks of a thin branching stroke share one spine. Fit the
         # banks to it, since separate inward projections would duplicate it.
-        _thread_spines(g,a,tone[:,:,3]>62,pitch,reach)
+        _thread_spines(g,a,tone>62,pitch,reach)
     else:
         fitted=contact_curves()
         specs.append((2,contact,bias,0.))
@@ -1172,11 +1317,13 @@ def _contour_graph(rgba, step, rows, kind, detail, *, edge_spacing=1.,
     # Add true interior supports to micro-islands and detached pigment.
     # A few faint pixels beside a larger component already share its
     # outside loop. Do not put a vertex on each isolated pixel centre.
-    major=np.flatnonzero(np.bincount(lab.ravel())>max(6,.3*step**2))
-    major=major[major!=0]
+    del tone,contact,ink,specs,field,outer,ext,A
     adjacent=None
-    if len(major) and len(objects)>1:
-        adjacent=nd.maximum_filter(np.isin(lab,major),size=max(3,2*int(outside+2)+1))
+    if len(objects)>1:
+        major=np.flatnonzero(np.bincount(lab.ravel())>max(6,.3*step**2))
+        major=major[major!=0]
+        if len(major):
+            adjacent=nd.maximum_filter(np.isin(lab,major),size=max(3,2*int(outside+2)+1))
     supports=None
     for j,box in enumerate(objects,1):
         if fringe is not None and j in fringe[0]:continue
@@ -1200,7 +1347,7 @@ def _contour_graph(rgba, step, rows, kind, detail, *, edge_spacing=1.,
             g.point(p+[.015625,.0078125])
     # On diffuse paint the alpha fringe itself can be much wider than
     # the opaque region. Add only sparse supports in that unused expanse.
-    if fill_blank and not thread and np.count_nonzero(support)>2.0*np.count_nonzero(core):
+    if fill_blank and not thread and np.count_nonzero(support)>2.0*core_count:
         stride=2.4*interior_step
         tree=cKDTree(g.points)
         for j,y in enumerate(np.arange(stride*.5,h,stride*.866)):
@@ -1209,7 +1356,7 @@ def _contour_graph(rgba, step, rows, kind, detail, *, edge_spacing=1.,
             xy=np.c_[xs,np.full(len(xs),y)]
             for p in xy[tree.query(xy)[0]>1.3*interior_step]:
                 g.point(p)
-    del lab,tone,core,contact,ink,specs,outer,ext,A
+    del lab,support,adjacent,fringe
     _add_interior(g,rgba,sd,pad,interior_step,gap+max(0.,contact_offset-1.)*(not thread),
                   kind,detail,rows,sensitivity,fill_spacing,texture_weight,fill_blank)
     return g
@@ -1552,7 +1699,7 @@ def generate(image, path, rows=3, density=1.0, detail=1.0, category='auto', *,
         raise ValueError('护边排数应为 2 或 3')
     density=float(np.clip(density,.008,5.5))
     detail=float(np.clip(detail,.01,5.))
-    rgba=np.asarray(image.convert('RGBA'))
+    rgba=np.asarray(image if image.mode=='RGBA' else image.convert('RGBA'))
     h,w=rgba.shape[:2]
     kind=classify(path,category,span)
     long_hair=kind=='longHair'

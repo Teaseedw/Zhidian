@@ -1,4 +1,5 @@
 from pathlib import Path
+import hashlib
 import sys
 import unittest
 from unittest.mock import patch
@@ -29,6 +30,20 @@ class ImagePair:
 class MirrorTests(unittest.TestCase):
     def setUp(self):
         self.p=ImagePair()
+
+    def test_large_crop_keeps_both_fingerprints_and_transparent_rgb(self):
+        rng=np.random.default_rng(811)
+        pixels=rng.integers(0,256,(533,571,4),dtype=np.uint8)
+        pixels[[0,-1],:,3]=255
+        pixels[487,37]=[37,98,32,0]
+        image=Image.new('RGBA',(600,580))
+        image.paste(Image.fromarray(pixels),(7,15))
+        desc=symmetry.describe(image,'hair')
+        self.assertEqual(desc['box'],[7,15,578,548])
+        self.assertEqual(image.getpixel((44,502)),(37,98,32,0))
+        pixels[pixels[:,:,3]==0]=0
+        for side,expected in [('normal',pixels),('reverse',pixels[:,::-1])]:
+            self.assertEqual(desc[side],hashlib.blake2b(expected.tobytes(),digest_size=24).hexdigest())
 
     def test_cropped_pair_tied_even_in_reverse_order(self):
         p=self.p

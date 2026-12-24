@@ -18,6 +18,7 @@ internal sealed class MeshLasso(int vertices)
     private int left,right,top,bottom;
     private bool hasArea;
     public int Count=>path.Count;
+    public Rectangle Bounds=>Rectangle.FromLTRB(left,top,right+1,bottom+1);
     public Point[] Outline()=>path.ToArray();
 
     public void Add(Point p,int spacing=1)

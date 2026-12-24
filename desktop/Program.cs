@@ -171,6 +171,12 @@ internal sealed partial class Studio : Form
         limit.ValueChanged += (_,_) => ChangedSettings();
         ConnectNavigation();
         canvas.ZoomChanged += UpdateZoom;
+        canvas.FilterUnavailable+=item=>{
+            if(item!=layers.Current)return;
+            ForgetPreview(item);
+            ShowOriginal();
+            UpdateDesktop();
+        };
         zoomIn.Click += (_,_) => canvas.Zoom(1.3f);
         zoomOut.Click += (_,_) => canvas.Zoom(1/1.3f);
         fit.Click += (_,_) => canvas.ResetZoom();
@@ -393,15 +399,24 @@ internal sealed partial class Studio : Form
                 if(mode=="navigate")
                 {
                     await Preview();
+                    await canvas.ArtworkReady;
                     var mesh=canvas.ResultMesh??throw new InvalidDataException("首层预览失败");
                     canvas.Zoom(1.5f);
                     int percent=canvas.Percent;
+                    // Exercise a burst while the large preview is rendering,
+                    // then navigate away before the next frame is published.
+                    for(int i=0;i<4;i++){canvas.Zoom(2);canvas.Zoom(.5f);}
+                    await canvas.ArtworkReady;
+                    if(!canvas.HasImage||canvas.Percent!=percent||canvas.ResultMesh!=mesh)
+                        throw new InvalidDataException("连续缩放改变了视角或预览网格");
+                    canvas.Zoom(2);canvas.Zoom(.5f);
                     var marks=all.Select(it=>it.Picked).ToArray();
                     int step=chosen==layers.Items.Last()?-1:1;
                     PreviewAdjacent(step);
                     if(layers.Current==chosen)throw new InvalidDataException("切层失败");
                     PreviewAdjacent(-step);
-                    if(layers.Current!=chosen||canvas.ResultMesh!=mesh||canvas.Percent!=percent||
+                    await canvas.ArtworkReady;
+                    if(layers.Current!=chosen||!canvas.HasImage||canvas.ResultMesh!=mesh||canvas.Percent!=percent||
                         !marks.SequenceEqual(all.Select(it=>it.Picked)))throw new InvalidDataException("切层改变了勾选、网格或视角");
                 }
                 if(mode=="editor")
@@ -481,6 +496,7 @@ internal sealed partial class Studio : Form
                 if(!canvas.HasImage) throw new InvalidDataException("无预览返回");
             }
             await Task.Delay(100);
+            await canvas.ArtworkReady;
             using var image=new Bitmap(ClientSize.Width,ClientSize.Height);
             using(var g=Graphics.FromImage(image))
             {
@@ -742,7 +758,7 @@ internal sealed partial class Studio : Form
         Inform("正在取消…");
         job.Cancel();
     }
-    private async Task<Reply?> RunTask(Request request,string text)
+    private async Task<Reply?> RunTask(Request request,string text,PreviewImages? images=null)
     {
         if (job!=null) return null;
         CancelNavigation();
@@ -769,7 +785,9 @@ internal sealed partial class Studio : Form
         });
         try
         {
-            return await Engine.Run(request,progress,own.Token);
+            var result=await Engine.Run(request,progress,own.Token);
+            if(images!=null)await images.Read(result,own.Token);
+            return result;
         }
         catch(OperationCanceledException)
         {

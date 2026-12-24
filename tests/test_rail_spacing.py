@@ -46,6 +46,38 @@ class RailSpacing(unittest.TestCase):
         # An empty new triangle is never a valid way to meet the count.
         empty=np.zeros_like(alpha)
         self.assertEqual(len(paintmesh._pair_outer_bends((q,t,e,c),empty)[0]),len(q))
+    def test_dense_raster_matches_individual_faces(self):
+        # Mix clipped and off-image faces, both windings, shared pixel
+        # centres, subpixel slivers and boxes larger than the batch limit.
+        rng=np.random.default_rng(741)
+        alpha=rng.integers(0,256,(97,111),dtype=np.uint8)
+        origins=rng.integers(-10,112,(640,1,2))+.5
+        widths=np.resize([3,7,14,23,31,52],(640,1,1))
+        points=origins+rng.random((640,3,2))*widths
+        points[:3]=[[[.5,.5],[7.5,.5],[.5,7.5]],
+                    [[7.5,7.5],[7.5,.5],[.5,7.5]],
+                    [[4.49,1.5],[4.51,1.5],[4.5,8.5]]]
+        points=points.reshape(-1,2)
+        faces=np.arange(len(points)).reshape(-1,3)
+        for eps in (1e-7,1e-10):
+            cov,peaks=paintmesh.raster(points,faces,alpha,epsilon=eps)
+            expected=np.zeros_like(alpha)
+            for i,face in enumerate(faces):
+                tile,peak=paintmesh.raster(points,face[None,:],alpha,epsilon=eps)
+                expected|=tile
+                self.assertEqual(peaks[i],peak[0])
+            np.testing.assert_array_equal(cov,expected)
+
+    def test_boundary_clearance_matches_euclidean_threshold(self):
+        rng=np.random.default_rng(925)
+        for shape in [(1,9),(33,29)]:
+            for fraction in (0,.7,.99,1):
+                mask=rng.random(shape)<fraction
+                distances=paintmesh.pixel_distances(mask)
+                for radius in (1.75,2.,np.sqrt(5),3.9,4.,8.5):
+                    np.testing.assert_array_equal(paintmesh._clear_of_boundary(mask,radius),
+                                                  distances>radius)
+
     def test_pixel_distances_match_scipy(self):
         # Include an all-painted layer and a very long narrow strip whose
         # squared diagonal exceeds the signed 32-bit integer range.
@@ -55,8 +87,18 @@ class RailSpacing(unittest.TestCase):
             for fraction in (0,.05,.8,1):
                 with self.subTest(shape=shape,fraction=fraction):
                     mask=rng.random(shape)<fraction
-                    expected=distance_transform_edt(mask).astype(np.float32)
-                    np.testing.assert_array_equal(paintmesh._distance32(mask),expected)
+                    expected=distance_transform_edt(mask)
+                    np.testing.assert_array_equal(paintmesh.pixel_distances(mask),expected)
+                    np.testing.assert_array_equal(paintmesh._distance32(mask),expected.astype(np.float32))
+
+    def test_ridge_sampling_uses_neighbors_across_row_blocks(self):
+        y,x=np.indices((307,513),dtype=np.float32)
+        possible=(x%5)!=0
+        ones=np.ones_like(y)
+        contrast=paintmesh._ridge_contrast([y,x],possible,ones,np.zeros_like(y),ones,2.)
+        expected=np.minimum(y+2,len(y)-1)-np.maximum(y-2,0)
+        expected[~possible]=0
+        np.testing.assert_array_equal(contrast,expected)
 
     def test_local_fade_does_not_cut_across_strand(self):
         y,x=np.mgrid[:270,:90]
