@@ -104,6 +104,7 @@ internal sealed partial class Studio
         "本软件完全免费、开源。如果你是付费购买，则为非官方渠道，请注意甄别风险。\r\n"+
         "作者　茶籽qnq（全平台同名）\r\n"+
         "QQ群　566951963\r\n"+
+        "代码贡献　jiangxiaoyu1224\r\n"+
         "感谢开源　@水沝_淼\r\n"+
         "参考项目　AutoPointStandalone",
         "织点 · 快速入门",MessageBoxButtons.OK,MessageBoxIcon.Information);

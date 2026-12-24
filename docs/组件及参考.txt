@@ -1,10 +1,13 @@
-织点 v0.3.4 测试版
+织点 v0.3.5 测试版
 作者　茶籽qnq（全平台同名）
 QQ群　566951963
 感谢开源　@水沝_淼
 
 代码贡献　jiangxiaoyu1224　图层切换、网格编辑、局部密度、暂存恢复与性能优化
 https://github.com/Teaseedw/Zhidian/pull/1
+
+代码贡献　jiangxiaoyu1224　大图异步预览、缩放与平移、网格局部重绘、距离场加速和内存优化
+https://github.com/Teaseedw/Zhidian/pull/2
 
 思路参考
 AutoPointStandalone   liushui7272   v1.0.5

@@ -180,6 +180,41 @@ def _render(roots,project,size,scale):
     return merged
 
 
+def _project_coords(pts,uv,shape):
+    """Rasterize texture coordinates in face order, including oversized faces."""
+    coords=np.full((2,*shape),-2.,np.float32)
+    start=np.floor(pts.min(axis=1)).astype(int)
+    span=np.ceil(pts.max(axis=1)).astype(int)-start
+    sizes=span.prod(axis=1,dtype=np.int64)
+    ends=np.cumsum(sizes)
+    starts=ends-sizes
+    a,b,c=pts.transpose(1,2,0)
+    bx,by=b-a
+    cx,cy=c-a
+    det=bx*cy-by*cx
+    det[abs(det)<1e-9]=np.nan
+    origin=uv[:,0]
+    du,dv=uv[:,1]-origin,uv[:,2]-origin
+    # Limit the number of pixels, not the number of triangles. Even one
+    # undeformed quad can span the entire preview twice.
+    batch=131072
+    total=int(ends[-1]) if len(ends) else 0
+    for first in range(0,total,batch):
+        pixels=np.arange(first,min(first+batch,total),dtype=np.int64)
+        ids=np.searchsorted(ends,pixels,side='right')
+        yy,xx=np.divmod(pixels-starts[ids],span[ids,0])
+        xx+=start[ids,0]
+        yy+=start[ids,1]
+        dx,dy=xx+.5-a[0,ids],yy+.5-a[1,ids]
+        v=(dx*cy[ids]-dy*cx[ids])/det[ids]
+        z=(bx[ids]*dy-by[ids]*dx)/det[ids]
+        ok=(v>=-1e-6)&(z>=-1e-6)&(v+z<=1.000001)
+        faces=ids[ok]
+        samples=origin[faces]+du[faces]*v[ok,None]+dv[faces]*z[ok,None]
+        coords[:,yy[ok],xx[ok]]=samples[:,::-1].T
+    return coords
+
+
 class _ModelPreview:
     """Composite only ArtMeshes in the current part tree, across PSD revisions."""
     def __init__(self,project,size,scale):
@@ -189,6 +224,7 @@ class _ModelPreview:
         self.scale=scale
         self.size=size
         self.masks=_raw_masks(doc)
+        self.mask_sources={ref for links,_ in self.masks.values() for ref in links}
         self.tiles={}
         self.hidden={_attr(f(part,'guid'),'uuid') for part in doc.root.iter('CPartSource')
                      if _text(f(f(part,'super'),'isVisible'))=='false'}
@@ -272,39 +308,12 @@ class _ModelPreview:
         factor=min(1.,max(self.scale*1.5,w/im.width,h/im.height))
         thumb=im if factor==1. else im.resize((max(1,round(im.width*factor)),max(1,round(im.height*factor))),Image.Resampling.LANCZOS,reducing_gap=2)
         uv=entry['xy']*(np.array(thumb.size)/im.size)-.5
-        tile=np.zeros((h,w,4),np.uint8)
-        coords=np.full((h,w,2),-2.,np.float32)
         triangles=entry['faces']
-        pts=q[triangles]-lo
-        start=np.floor(pts.min(axis=1)).astype(int)
-        span=np.ceil(pts.max(axis=1)).astype(int)-start
-        sizes=span.prod(axis=1)
-        # Batch the small triangles, bounding temporary memory on large meshes.
-        ends=np.cumsum(sizes)
-        first=0
-        while first<len(pts):
-            last=max(first+1,np.searchsorted(ends,(ends[first-1] if first else 0)+180000,side='right'))
-            ids=np.repeat(np.arange(first,last),sizes[first:last])
-            first=last
-            if not len(ids):continue
-            offsets=np.arange(len(ids))-ends[ids]+sizes[ids]+ends[ids[-1]]-len(ids)
-            yy,xx=np.divmod(offsets,span[ids,0])
-            xx+=start[ids,0]
-            yy+=start[ids,1]
-            a,b,c=pts[ids].transpose(1,2,0)
-            bx,by=b-a
-            cx,cy=c-a
-            dx,dy=xx+.5-a[0],yy+.5-a[1]
-            det=bx*cy-by*cx
-            det[abs(det)<1e-9]=np.nan
-            v=(dx*cy-dy*cx)/det
-            z=(bx*dy-by*dx)/det
-            ok=(v>=-1e-6)&(z>=-1e-6)&(v+z<=1.000001)
-            aa,bb,cc=uv[triangles[ids[ok]]].transpose(1,0,2)
-            coords[yy[ok],xx[ok]]=aa+(bb-aa)*v[ok,None]+(cc-aa)*z[ok,None]
+        coords=_project_coords(q[triangles]-lo,uv[triangles],(h,w))
         pixels=np.asarray(thumb)
+        tile=np.empty((h,w,4),np.uint8)
         for k in range(4):
-            tile[:,:,k]=map_coordinates(pixels[:,:,k],[coords[:,:,1],coords[:,:,0]],order=1,mode='grid-constant')
+            map_coordinates(pixels[:,:,k],coords,output=tile[:,:,k],order=1,mode='grid-constant')
         return int(lo[0]),int(lo[1]),Image.fromarray(tile)
 
     def add(self,row,entry,im,bounds):
@@ -333,7 +342,13 @@ class _ModelPreview:
             tile=im.resize(dims,Image.Resampling.LANCZOS,reducing_gap=2)
             opacity,order=1.,500
         if opacity<1:tile.putalpha(tile.getchannel('A').point(lambda v:v*opacity))
-        self.tiles[row['guid']]=(order,visible,a,b,tile)
+        # The locator still needs the projected artwork for hidden layers.
+        # Only their alpha can be needed later, as another layer's mask.
+        key=row['guid']
+        if visible:
+            self.tiles[key]=(order,visible,a,b,tile)
+        elif key in self.mask_sources:
+            self.tiles[key]=(order,visible,a,b,tile.getchannel('A'))
         return tile
 
     def render(self):
@@ -347,7 +362,8 @@ class _ModelPreview:
                 for ref in links:
                     if ref not in self.tiles:continue
                     _,_,a,b,source=self.tiles[ref]
-                    m=source.getchannel('A').crop((x-a,y-b,x-a+tile.width,y-b+tile.height))
+                    alpha=source if source.mode=='L' else source.getchannel('A')
+                    m=alpha.crop((x-a,y-b,x-a+tile.width,y-b+tile.height))
                     mask=ImageChops.screen(mask,m)
                 if invert:mask=ImageChops.invert(mask)
                 tile=tile.copy()
@@ -386,7 +402,7 @@ def build_overview(project,folder,progress):
         except (OSError,ValueError,KeyError,OverflowError,Image.DecompressionBombError):
             merged=None
     fallback=merged is None
-    if fallback:
+    if fallback and active is None:
         merged=Image.new('RGBA',dims)
         note='工程贴图位置示意'
     unknown=0
@@ -428,9 +444,13 @@ def build_overview(project,folder,progress):
             row['original']=originals[resource]
         except (ValueError,KeyError,IndexError,OSError,Image.DecompressionBombError):
             continue
+        finally:
+            # Do not retain a decoded layer while opening the next texture.
+            im=data=projected=None
     if active:
         merged=active.render()
         unknown=active.missed
+        del active
         note='工程图层合成 · 默认姿态估算'
     mirror_scan.finish(project,folder)
     if unknown:note+=f' · {unknown} 层为估算位置'

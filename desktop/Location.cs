@@ -5,8 +5,39 @@ internal sealed partial class MeshView
 {
     public bool Locator { get; set; }
     private Bitmap? marker;
+    private Bitmap? alternateOverview;
+    private RectangleF alternateBounds;
     private RectangleF target;
     private RectangleF fullFigure;
+    private void DrawOverview(Graphics g,RectangleF rect)
+    {
+        // The union of the selected layer and the figure can alternate
+        // between two slightly different transforms. Keep both only when
+        // they fit the existing overview buffer budget.
+        if(scaledArt!=null&&scaledArt.Size!=ClientSize)ClearScaledArt();
+        long pixels=(long)Width*Height;
+        if(panning||Width<=0||Height<=0||pixels>CachePixels)
+        {
+            g.DrawImage(picture!,rect);
+            return;
+        }
+        if(scaledArt!=null&&scaledBounds!=rect&&2*pixels<=CachePixels)
+        {
+            (alternateOverview,scaledArt)=(scaledArt,alternateOverview);
+            (alternateBounds,scaledBounds)=(scaledBounds,alternateBounds);
+        }
+        if(scaledArt==null||scaledBounds!=rect)
+        {
+            scaledArt??=new Bitmap(Width,Height,System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+            using var buffer=Graphics.FromImage(scaledArt);
+            buffer.Clear(Color.Transparent);
+            buffer.InterpolationMode=g.InterpolationMode;
+            buffer.PixelOffsetMode=g.PixelOffsetMode;
+            buffer.DrawImage(picture!,rect);
+            scaledBounds=rect;
+        }
+        g.DrawImageUnscaled(scaledArt,0,0);
+    }
     public bool CanLocate=>picture!=null && target.Width>0 && target.Height>0;
     public void Locate(Layer? layer, int canvasWidth,int canvasHeight,double[] art)
     {

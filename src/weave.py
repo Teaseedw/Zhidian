@@ -32,8 +32,9 @@ def check(mesh, alpha, transform, *, trim_empty=False, uv_map=None):
     edges,degree=edgelist(t)
     if degree.max()>2 or len(np.unique(t))!=len(q):
         raise ValueError('出现重叠连边或孤立点')
-    cov,peak=raster(q,t,alpha)
-    if uv_map is not None:
+    if uv_map is None:
+        cov,peak=raster(q,t,alpha)
+    else:
         # Face edges can fall exactly on pixel centers. Test the serialized
         # float32 UVs independently from the canvas-space vertex positions.
         matrix,shift=uv_map
@@ -42,9 +43,13 @@ def check(mesh, alpha, transform, *, trim_empty=False, uv_map=None):
         if np.max(np.abs(decoded-q))>.01 or np.min(orient(decoded,t))<=0:
             raise ValueError('贴图坐标精度不足，请检查原图和网格')
         inkrail.check_rails((decoded,t,e,k),alpha)
-        tex,ink=raster(decoded,t,alpha,epsilon=1.e-10)
-        cov &= tex
-        peak=np.minimum(peak,ink)
+        cov,peak=raster(decoded,t,alpha,epsilon=1.e-10)
+        # For identical coordinates the tighter UV tolerance already
+        # yields the intersection of both masks and the lower peaks.
+        if not np.array_equal(decoded,q):
+            canvas,ink=raster(q,t,alpha)
+            cov &= canvas
+            np.minimum(peak,ink,out=peak)
     lost=int(np.count_nonzero((cov==0)&(alpha>0)))
     empty=int(np.count_nonzero(peak==0))
     if trim_empty and empty and not lost and empty<len(t):

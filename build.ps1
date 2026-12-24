@@ -15,6 +15,11 @@ try {
         & $Python -m pip --python $envPy install --only-binary=:all: --disable-pip-version-check -r requirements.txt
         if ($LASTEXITCODE) {throw 'Dependency install failed'}
     }
+    $distance = Join-Path $work '_distance.dll'
+    & $envPy -m ziglang cc -target x86_64-windows-gnu -mcpu=baseline -O3 -shared -o $distance src/distance.c
+    if ($LASTEXITCODE) {throw 'Distance kernel build failed. Install the pinned build requirements.'}
+    & $envPy -B tests/test_distance_fields.py $distance
+    if ($LASTEXITCODE) {throw 'Distance kernel verification failed'}
     # Ship the exact, unmodified upstream sources with the Windows build.
     $sources = @(
         @('triangle-binding-source.zip','triangle','595b43eb6682992a0b1012b9671bf860c0e6ae56','740763D94EB6A758475A243D3FEDEAD4E6A5A852A9A37DA42CEEF6B9A22E542C'),
@@ -33,7 +38,7 @@ try {
             throw "Unexpected checksum for $file. Check the upstream snapshot before rebuilding."
         }
     }
-    & $envPy -m PyInstaller --log-level WARN --name mesh --onedir --paths src --distpath "$work/dist" --specpath "$work" --workpath "$work/temp" --copy-metadata numpy --copy-metadata scipy --copy-metadata pillow --copy-metadata triangle --hidden-import triangle.core --hidden-import PIL.PngImagePlugin --exclude-module PIL.PsdImagePlugin --hidden-import PIL.JpegImagePlugin --hidden-import scipy.sparse.csgraph --exclude-module matplotlib --exclude-module pytest --exclude-module tkinter --exclude-module IPython --noupx src/mesh.py
+    & $envPy -m PyInstaller --log-level WARN --name mesh --add-binary "$distance;." --onedir --paths src --distpath "$work/dist" --specpath "$work" --workpath "$work/temp" --copy-metadata numpy --copy-metadata scipy --copy-metadata pillow --copy-metadata triangle --hidden-import triangle.core --hidden-import PIL.PngImagePlugin --exclude-module PIL.PsdImagePlugin --hidden-import PIL.JpegImagePlugin --hidden-import scipy.sparse.csgraph --exclude-module matplotlib --exclude-module pytest --exclude-module tkinter --exclude-module IPython --noupx src/mesh.py
     if ($LASTEXITCODE) {throw 'Engine build failed'}
     dotnet publish desktop/PointStudio.csproj -c Release --self-contained true -r win-x64 -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -p:UseSharedCompilation=false --source https://api.nuget.org/v3/index.json -o $out
     if ($LASTEXITCODE) {throw 'Windows UI build failed'}

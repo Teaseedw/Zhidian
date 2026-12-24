@@ -133,6 +133,23 @@ class ManualTest(unittest.TestCase):
                       [[10,0],[9,-2],[11,-2]]):
             self.reject('交叉', points=outer+other,triangles=[[0,1,2],[3,4,5]])
 
+    def test_intersections_across_batches(self):
+        from _native_mesh import _validate_intersections
+        # Valid shared vertices and edges force several batches before
+        # the invalid pair at the far end of the sweep.
+        n=22
+        points=[(x,y) for x in range(n) for y in range(n)]
+        faces=[t for i in range(n+1,n*n) if i%n
+               for t in ((i-n-1,i-n,i),(i-n-1,i,i-1))]
+        _validate_intersections(points,faces)
+        offset=len(points)
+        extra=[(offset,offset+1,offset+2),(offset+3,offset+4,offset+5)]
+        outer=[(30,0),(50,0),(40,10)]
+        for reason,other in [('crossing',[(30,9),(40,-2),(50,9)]),
+                             ('overlapping',[(40,0),(39,-2),(41,-2)])]:
+            with self.assertRaisesRegex(ValueError,reason):
+                _validate_intersections(points+outer+other,faces+extra)
+
     def test_pixel_coverage(self):
         self.reject('未覆盖', points=[[0,0],[19,0],[19,10],[0,10]])
         with self.assertRaisesRegex(ValueError,'空面'):

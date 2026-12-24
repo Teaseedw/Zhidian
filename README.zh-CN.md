@@ -2,17 +2,23 @@
 
 [English](README.md) · **简体中文**
 
-**[下载织点 v0.3.4 测试版 · Windows x64（ZIP）](https://github.com/Teaseedw/Zhidian/releases/download/v0.3.4/Zhidian-v0.3.4-Windows-x64.zip)** · [更新说明](https://github.com/Teaseedw/Zhidian/releases/tag/v0.3.4)
+**[下载已发布的织点 v0.3.4 测试版 · Windows x64（ZIP）](https://github.com/Teaseedw/Zhidian/releases/download/v0.3.4/Zhidian-v0.3.4-Windows-x64.zip)** · [更新说明](https://github.com/Teaseedw/Zhidian/releases/tag/v0.3.4)
 
 <img align="right" src="docs/leg-warmer.png" width="330" alt="腿套布点实测，外排沿轮廓，内部网格顺着紫色缝线转弯">
 
 织点可以给 Live2D Cubism 的 `.cmo3` 工程自动布点。除了沿着线稿护边，它还会顺着高光、阴影和色块交界布点。你可以逐层预览，手动调整网格，分几批布完再一起保存。
 
-**v0.3.4 测试版** · Windows x64 · 中文界面 · 本地运行
+**v0.3.5 测试版** · Windows x64 · 中文界面 · 本地运行
 
 看右边这只腿套，外排的点顺着腿套开口和褶边走。再看里面那条紫色缝线，网格也跟着它一起转弯。
 
-## v0.3.4 更新速览
+## v0.3.5 更新速览
+
+大图切层会取消过期预览。连续缩放、平移、圈选和拖动顶点时，画布只刷新需要更新的区域。布点时分块处理图像，降低内存占用。
+
+感谢 [jiangxiaoyu1224](https://github.com/jiangxiaoyu1224) 在 [PR #2](https://github.com/Teaseedw/Zhidian/pull/2) 中优化大图切层、画布缩放、网格编辑和布点速度，降低内存占用。
+
+### v0.3.4 的图层工具
 
 「睫毛」可以单独识别和调参。短睫毛和发尾收尖时，两侧和内线共用一个尖点。
 
@@ -70,6 +76,8 @@ dotnet run --project tests/MeshDraftTests
 ```
 
 首次构建需要联网下载依赖和两份 Triangle 源码压缩包。脚本会校验压缩包。输出在 `build-*/release/`，运行时请保留完整文件夹。
+
+Windows 构建脚本使用依赖清单中的 `ziglang` 编译 [distance.c](src/distance.c)，打包前会对照 SciPy 验证距离场。直接运行 Python 源码时，缺少该 DLL 会自动使用 SciPy。运行打包版无需安装编译器。
 
 [desktop](desktop) 是桌面界面，[src](src) 是布点引擎，[profiles](profiles) 存放预设和参数定义。
 

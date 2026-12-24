@@ -68,31 +68,58 @@ def _barycentric(p, a, b, c):
 
 def _validate_intersections(points, triangles):
     """A valid planar mesh can meet only on a shared vertex or shared edge."""
+    import numpy as np
+
+    xy = np.asarray(points, dtype=np.float64)
+
+    def sides(edges, vertices):
+        # [pair, edge ending at j, vertex k], with the same subtraction
+        # order as _area. Reuse each value for both containment and crossing.
+        start = np.roll(edges, 1, axis=1)
+        dx, dy = (edges-start).transpose(2, 0, 1)
+        x, y = vertices.transpose(2, 0, 1)
+        return (dx[:,:,None]*(y[:,None,:]-start[:,:,1,None])
+                - dy[:,:,None]*(x[:,None,:]-start[:,:,0,None]))
+
+    def contains(area, shared):
+        inside = (area>=0).all(axis=1) | (area<=0).all(axis=1)
+        return (inside & ~shared).any(axis=1)
+
+    def straddles(area):
+        return area*np.roll(area, 1, axis=2)<0
+
+    def check(pairs):
+        first, second = np.asarray(pairs).transpose(1, 0, 2)
+        a, b = xy[first], xy[second]
+        ab, ba = sides(a, b), sides(b, a)
+        shared = first[:,:,None]==second[:,None,:]
+        overlap = contains(ab, shared.any(axis=1)) | contains(ba, shared.any(axis=2))
+        crossing = (straddles(ab) & straddles(ba).transpose(0, 2, 1)).any(axis=(1,2))
+        invalid = overlap | crossing
+        if invalid.any():
+            # Report the first failing pair in the original sweep order.
+            if overlap[invalid.argmax()]:
+                raise ValueError("mesh contains overlapping faces or a vertex on an unsplit edge")
+            raise ValueError("mesh triangles have crossing edges")
+
     boxes = []
     for tri in triangles:
         xs, ys = zip(*(points[i] for i in tri))
         boxes.append((min(xs), max(xs), min(ys), max(ys), tri))
     active = []
+    pairs = []
     for xmin, xmax, ymin, ymax, tri in sorted(boxes):
         active = [previous for previous in active if previous[1] >= xmin]
-        a = [points[i] for i in tri]
         for _, _, low, high, other in active:
             if high < ymin or low > ymax:
                 continue
-            b = [points[i] for i in other]
-            for indices, coords, adjacent_ids, adjacent in ((tri, a, other, b), (other, b, tri, a)):
-                for i, p in zip(indices, coords):
-                    if i in adjacent_ids:
-                        continue
-                    signs = [_area(adjacent[j-1], adjacent[j], p) for j in range(3)]
-                    if min(signs) >= 0 or max(signs) <= 0:
-                        raise ValueError("mesh contains overlapping faces or a vertex on an unsplit edge")
-            for j in range(3):
-                for k in range(3):
-                    p, q, r, s = a[j-1], a[j], b[k-1], b[k]
-                    if (_area(p,q,r) * _area(p,q,s) < 0 and _area(r,s,p) * _area(r,s,q) < 0):
-                        raise ValueError("mesh triangles have crossing edges")
+            pairs.append((tri, other))
+            if len(pairs)==2048:
+                check(pairs)
+                pairs.clear()
         active.append((xmin, xmax, ymin, ymax, tri))
+    if pairs:
+        check(pairs)
 
 
 def _interpolate(values, indices, weights):

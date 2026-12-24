@@ -26,7 +26,7 @@ internal abstract class DeskDialog:Form
 }
 internal sealed class AboutBox:DeskDialog
 {
-    public AboutBox():base("关于织点",454,310)
+    public AboutBox():base("关于织点",454,357)
     {
         LabelAt("织点",24,16,81,42,21,true,Ui.Deep);
         LabelAt(Program.VersionLabel+"  测试版  /  CMO3 离线布点",108,23,306,36,10,true,Ui.Teal);
@@ -36,10 +36,13 @@ internal sealed class AboutBox:DeskDialog
         LabelAt("566951963",113,117,195,26,11,true,Ui.Accent);
         var copy=Place(new ActionButton("复制群号"),320,113,109,33);
         copy.Click+=(_,_)=>{try{Clipboard.SetText("566951963");copy.Text="已复制";}catch(System.Runtime.InteropServices.ExternalException){copy.Text="请手动复制";}};
-        LabelAt("感谢开源",26,154,86,26,10,false,Ui.Dim);
-        LabelAt("@水沝_淼",113,154,315,26,10,true);
-        LabelAt("AutoPointStandalone    /    本地几何布点思路参考",26,192,407,34,9,false,Ui.Dim);
-        AcceptButton=CancelButton=Place(new ActionButton("关闭",Tone.Primary){DialogResult=DialogResult.OK},323,253,106,35);
+        LabelAt("代码贡献",26,154,86,26,10,false,Ui.Dim);
+        LabelAt("jiangxiaoyu1224",113,154,315,26,10,true);
+        LabelAt("切层、网格编辑、局部密度、恢复与布点加速",113,181,328,24,9,false,Ui.Dim);
+        LabelAt("感谢开源",26,220,86,26,10,false,Ui.Dim);
+        LabelAt("@水沝_淼",113,220,315,26,10,true);
+        LabelAt("AutoPointStandalone    /    本地几何布点思路参考",26,252,407,34,9,false,Ui.Dim);
+        AcceptButton=CancelButton=Place(new ActionButton("关闭",Tone.Primary){DialogResult=DialogResult.OK},323,300,106,35);
     }
 }
 internal sealed class LayerEditor:DeskDialog

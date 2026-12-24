@@ -307,9 +307,14 @@ internal sealed class LayerTree : Control
     private void HoverNode(Node? node)
     {
         if (hover==node) return;
+        void Repaint(Node? row)
+        {
+            if(row!=null)Invalidate(new Rectangle(0,row.Top-scroll.Value,ClientSize.Width,row.Height));
+        }
+        Repaint(hover);
         hover=node;
         tip.RemoveAll();
-        Invalidate();
+        Repaint(hover);
         if (node==null) return;
         if (node.Layer is Layer it)
         {
@@ -451,7 +456,7 @@ internal sealed class LayerTree : Control
         int width=ClientSize.Width-(scroll.Visible ? scroll.Width : 0);
         if (width<D(100)) return;
         int offset=scroll.Value;
-        for(int i=FindRow(offset); i<rows.Count && rows[i].Top<offset+ClientSize.Height; i++)
+        for(int i=FindRow(offset+e.ClipRectangle.Top); i<rows.Count && rows[i].Top<offset+e.ClipRectangle.Bottom; i++)
         {
             var node=rows[i];
             var rect=new Rectangle(0,node.Top-offset,width,node.Height);

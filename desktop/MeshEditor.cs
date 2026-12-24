@@ -326,13 +326,14 @@ internal sealed class MeshSurface:Control
     {
         hover=-1;nearby=null;ghost=null;valid=true;
     }
-    public void StopDrag()
+    public void StopDrag()=>StopDrag(repaint:true);
+    private void StopDrag(bool repaint)
     {
         pan=moving=false;lasso=null;dragDirections=null;
         ClearHover();
         Capture=false;
         Cursor=mode==MeshAction.Move?Cursors.Default:Cursors.Cross;
-        Invalidate();
+        if(repaint)Invalidate();
     }
     public void History(int direction)
     {
@@ -593,10 +594,49 @@ internal sealed class MeshSurface:Control
         Feedback?.Invoke(chain.Count==1?"已选起点，继续点击绘制。":$"已连接 {chain.Count-1} 段。点击起点闭合，右键结束。",false);
     }
 
+    private void InvalidateVertex(int vertex)
+    {
+        var p=Point.Round(ScreenPoint(Mesh.Points[vertex]));
+        int pad=this.D(9);
+        Invalidate(new Rectangle(p.X-pad,p.Y-pad,2*pad+1,2*pad+1));
+    }
+    private void InvalidateSelection()
+    {
+        if(selected.Count==1)InvalidateVertex(selected.First());
+        else if(selected.Count>1)Invalidate();
+    }
+    private void InvalidateLasso(MeshLasso path)
+    {
+        // The outline only grows. Include a possible click on a nearby
+        // vertex (hit radius plus marker) outside the stroke itself.
+        int pad=this.D(16);
+        Invalidate(Rectangle.Inflate(path.Bounds,pad,pad));
+    }
+    // A single moving point changes only its marker and incident lines.
+    // Include both positions, even when a move becomes invalid or snaps back.
+    private bool SingleMove=>moving&&dragDirections==null&&selected.Count==1;
+    private void InvalidateMove(Point previous)
+    {
+        int v=selected.First();
+        var origin=ScreenPoint(Mesh.Points[v]);
+        var a=origin+new Size(previous.X-pressed.X,previous.Y-pressed.Y);
+        var b=origin+new Size(at.X-pressed.X,at.Y-pressed.Y);
+        float left=Math.Min(a.X,b.X),right=Math.Max(a.X,b.X);
+        float top=Math.Min(a.Y,b.Y),bottom=Math.Max(a.Y,b.Y);
+        foreach(var edge in Mesh.Lines)
+        {
+            if(!edge.Has(v))continue;
+            var p=ScreenPoint(Mesh.Points[edge.Other(v)]);
+            left=Math.Min(left,p.X);right=Math.Max(right,p.X);
+            top=Math.Min(top,p.Y);bottom=Math.Max(bottom,p.Y);
+        }
+        int pad=this.D(9);
+        Invalidate(Rectangle.Inflate(Rectangle.Ceiling(RectangleF.FromLTRB(left,top,right,bottom)),pad,pad));
+    }
     private void ReportSelection()
     {
         ResetDensity();
-        Invalidate();Changed?.Invoke();
+        Changed?.Invoke();
         if(DensityOnly)
         {
             Feedback?.Invoke(selected.Count<3?"请圈选至少一个完整三角面。":$"已选 {selected.Count} 个顶点。拖动滑块调整圈内密度。",false);
@@ -613,14 +653,20 @@ internal sealed class MeshSurface:Control
         if(hover>=0&&ctrl)
         {
             if(!selected.Add(hover))selected.Remove(hover);
+            InvalidateVertex(hover);
             ReportSelection();return;
         }
         if(!DensityOnly&&hover>=0&&(mode==MeshAction.Move||selected.Contains(hover)))
         {
             if(!selected.Contains(hover))
             {
-                if(!appendSelection)selected.Clear();
+                if(!appendSelection)
+                {
+                    InvalidateSelection();
+                    selected.Clear();
+                }
                 selected.Add(hover);
+                InvalidateVertex(hover);
                 ReportSelection();
             }
             try
@@ -630,9 +676,15 @@ internal sealed class MeshSurface:Control
             }
             catch(InvalidOperationException error){Feedback?.Invoke(error.Message,true);return;}
             moving=true;Cursor=Cursors.SizeAll;
+            if(SingleMove)InvalidateMove(pressed);else Invalidate();
         }
         else if(e.Clicks>1&&hover<0){Fit();return;}
-        else {lasso=new(Mesh.Points.Length);lasso.Add(pressed);Cursor=Cursors.Cross;}
+        else
+        {
+            lasso=new(Mesh.Points.Length);lasso.Add(pressed);Cursor=Cursors.Cross;
+            if(!appendSelection)InvalidateSelection();
+            InvalidateLasso(lasso);
+        }
         Capture=true;
     }
     private void FinishSelection(MeshLasso path)
@@ -644,14 +696,20 @@ internal sealed class MeshSurface:Control
         else
             for(int i=0;i<Mesh.Points.Length;i++)
                 if(path.Contains(i,ScreenPoint(Mesh.Points[i])))selected.Add(i);
-        StopDrag();ReportSelection();
+        InvalidateLasso(path);
+        StopDrag(repaint:false);ReportSelection();
     }
     // Treat small cursor jitter as selection, even when zoomed far out.
     private bool PassedDragThreshold(Point p)=>
         Math.Abs(p.X-pressed.X)>=this.D(4)||Math.Abs(p.Y-pressed.Y)>=this.D(4);
-    private void FinishMove()
+    private void FinishMove(Point previous)
     {
-        if(!PassedDragThreshold(at)){StopDrag();return;}
+        if(!PassedDragThreshold(at))
+        {
+            bool local=SingleMove;
+            if(local){at=pressed;InvalidateMove(previous);}
+            StopDrag(!local);return;
+        }
         double dx=(at.X-pressed.X)/(double)scale,dy=(at.Y-pressed.Y)/(double)scale;
         if(dragDirections!=null&&(mirror!.Axis==0?dy:dx)==0&&dragDirections.Values.All(sign=>sign==0))
         {
@@ -678,7 +736,7 @@ internal sealed class MeshSurface:Control
             ClearHover();pan=true;panned=false;Capture=true;Cursor=Cursors.SizeAll;return;
         }
         if(e.Button!=MouseButtons.Left||raw||(!Selecting&&e.Clicks>1))return;
-        PointAt(e.Location);
+        PointAt(e.Location,mouseMove:Selecting);
         if(Selecting)StartSelection(e);
         else if(Drawing)DrawStep();
         else if(mode==MeshAction.Add)
@@ -716,15 +774,22 @@ internal sealed class MeshSurface:Control
         }
         else if(moving||lasso!=null)
         {
+            var previous=at;
             at=moving&&!PassedDragThreshold(e.Location)?pressed:e.Location;
-            lasso?.Add(at,this.D(2));
-            if(moving&&dragDirections==null&&selected.Count==1)
+            if(lasso!=null)
+            {
+                int count=lasso.Count;
+                lasso.Add(at,this.D(2));
+                if(lasso.Count!=count)InvalidateLasso(lasso);
+            }
+            else if(SingleMove)
             {
                 int v=selected.First();
                 var p=Mesh.Points[v];
                 valid=MeshTools.MoveAllowed(Mesh,v,[p[0]+(at.X-pressed.X)/(double)scale,p[1]+(at.Y-pressed.Y)/(double)scale]);
+                InvalidateMove(previous);
             }
-            Invalidate();
+            else Invalidate();
         }
         else if(!raw)PointAt(e.Location,mouseMove:true);
     }
@@ -737,9 +802,10 @@ internal sealed class MeshSurface:Control
         }
         else if(e.Button==MouseButtons.Left)
         {
+            var previous=at;
             at=e.Location;
             if(lasso!=null)FinishSelection(lasso);
-            else if(moving)FinishMove();
+            else if(moving)FinishMove(previous);
         }
         base.OnMouseUp(e);
     }

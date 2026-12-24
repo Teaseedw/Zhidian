@@ -2,17 +2,23 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-**[Download Zhidian v0.3.4 for Windows x64 (ZIP)](https://github.com/Teaseedw/Zhidian/releases/download/v0.3.4/Zhidian-v0.3.4-Windows-x64.zip)** · [Release notes](https://github.com/Teaseedw/Zhidian/releases/tag/v0.3.4)
+**[Download the published Zhidian v0.3.4 for Windows x64 (ZIP)](https://github.com/Teaseedw/Zhidian/releases/download/v0.3.4/Zhidian-v0.3.4-Windows-x64.zip)** · [Release notes](https://github.com/Teaseedw/Zhidian/releases/tag/v0.3.4)
 
 <img align="right" src="docs/leg-warmer.png" width="330" alt="Leg warmer mesh with staggered outline rows and edges along the purple seam">
 
 Zhidian generates triangular meshes for artwork in existing Live2D Cubism `.cmo3` projects. It follows outlines, highlights, shadows and color boundaries. You can review one layer at a time, move individual vertices and save several batches together.
 
-**v0.3.4 beta** · Windows x64 · Chinese interface · Local processing
+**v0.3.5 beta** · Windows x64 · Chinese interface · Local processing
 
 In the leg warmer preview, the outside rows follow the hem. Inside the mesh, a chain of edges follows the purple seam through each bend.
 
-## What’s new in v0.3.4
+## What’s new in v0.3.5
+
+Switching layers cancels stale previews. Zooming, panning and editing vertices reuse cached artwork and redraw smaller areas. Meshing large layers now takes less time and memory.
+
+Thanks to [jiangxiaoyu1224](https://github.com/jiangxiaoyu1224) for improving large artwork previews, canvas navigation, mesh editing, meshing speed and memory usage in [PR #2](https://github.com/Teaseedw/Zhidian/pull/2).
+
+### Layer tools in v0.3.4
 
 Zhidian now recognizes **eyelashes** separately from hair and fine lines. On tapered lashes and hair tips, both edges and the center line meet at a single vertex.
 
@@ -70,6 +76,8 @@ dotnet run --project tests/MeshDraftTests
 ```
 
 The first build needs network access for dependencies and two checksum-verified Triangle source archives. Keep the entire `build-*/release/` folder together.
+
+The Windows build uses the pinned `ziglang` wheel to compile [distance.c](src/distance.c). It checks the DLL against SciPy before packaging. Running Python directly from a checkout uses SciPy when the DLL is absent. The packaged app needs no compiler.
 
 The WinForms app lives in [desktop](desktop), the Python engine in [src](src), and the presets and parameter definitions in [profiles](profiles). The [user guide](docs/使用说明.txt), [profile guide](docs/个人配置说明.md) and [change log](更新日志.txt) are in Chinese.
 
