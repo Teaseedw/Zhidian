@@ -65,6 +65,7 @@ internal sealed partial class Studio : Form
     private readonly ActionButton reset = new("重置",Tone.Link);
     private readonly Label[] fields = new[] { "图层类型", "护边排数", "整体密度", "内部密度", "整模点数上限" }
         .Select(s => TextLabel(s,9,false,Ui.Dim)).ToArray();
+    private readonly PresetChoice categoryPicker;
     private readonly ComboBox category = Choice("自动识别","面部细节","头发","身体 / 衣物","纯色皮肤","珠宝饰品","细线 / 绳带","长发","普通图层","睫毛");
     private static readonly string[] Types = ["auto","face","hair","body","skin","jewel","stroke","longHair","normal","eyelash"];
     private readonly ComboBox rows = Choice("三排","两排");
@@ -160,19 +161,25 @@ internal sealed partial class Studio : Form
         selectFiltered.Click += (_,_) => { foreach(Layer item in layers.Items) item.Picked=item.Safe; SelectionChanged(); };
         clear.Click += (_,_) => { foreach(var item in all) item.MarkedForUnlock=item.Picked=false; SelectionChanged(); };
         defaults.Click += (_,_) => { foreach(var item in all) {item.MarkedForUnlock=false;item.Picked=Pending(item);} SelectionChanged(); };
+        categoryPicker=new PresetChoice(category);
         ConnectDesktop();
         ConnectBatch();
         ConnectWorkbench();
         reset.Click += (_,_) => ResetScope();
         category.SelectedIndexChanged += (_,_) => {
             if(settingProfile)return;
+            if(categoryPicker.Handle(()=>profile,updated=>{
+                followDetected=false;
+                SetProfile(updated);
+                Inform("已应用「"+updated.Name+"」，沿用原图层类型。");
+            },Types[categoryPicker.Index]))return;
             followDetected=false;
             ShowQuickSettings();
             ChangedSettings();
         };
         scope.Cursor=Cursors.Hand;
         scope.Click+=(_,_)=>{
-            if(category.SelectedIndex!=0 || CurrentType=="")return;
+            if(categoryPicker.Index!=0 || CurrentType=="")return;
             followDetected=!followDetected;
             ShowQuickSettings();ShowProfile();
         };
@@ -336,6 +343,11 @@ internal sealed partial class Studio : Form
             var mode=args.Length>4?args[4]:"";
             if(!Path.GetExtension(args[2]).Equals(".png",StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("截图需为 .png");
+            if(mode=="presets")
+            {
+                using var dialog=new PresetDialog(profile,"auto",Directory.CreateTempSubdirectory("Zhidian-test-").FullName);
+                await CaptureDialog(dialog,args[2]);return;
+            }
             if(mode=="learn")
             {
                 using var dialog=new LearnDialog(profile);
@@ -396,6 +408,7 @@ internal sealed partial class Studio : Form
                 layers.SelectedItem=chosen; chosen.Picked=true;
                 SelectionChanged();
                 if(mode=="portrait")SetProfile(Profile.Read(Path.Combine(Profile.Folder,"portrait.json")));
+                if(mode=="layer-actions")await TestLayerActions(chosen,Path.GetFullPath(args[2]));
                 if(mode=="single")
                 {
                     using var edit=new LayerEditor(chosen,new LayerSetting(profile,"hair"));
@@ -720,7 +733,7 @@ internal sealed partial class Studio : Form
         OpenOverview(reply,next);
         layers.ResetTree();
         single.Clear(); tried.Clear(); written.Clear(); skipped.Clear();
-        manual.Clear(); completed.Clear(); prepared.Clear(); preparedInfo.Clear(); unsaved.Clear();
+        beforeAuto.Clear(); manual.Clear(); completed.Clear(); prepared.Clear(); preparedInfo.Clear(); unsaved.Clear();
         all=reply.Items;
         foreach(var item in all)if(string.IsNullOrWhiteSpace(item.Name)) item.Name=item.Id;
         ReindexClips();
@@ -775,7 +788,7 @@ internal sealed partial class Studio : Form
             }
             else if(single.TryGetValue(id,out var config))settings[id]=config;
         }
-        return new(action,source,dest,ids,session!.FullName,Types[category.SelectedIndex],profile.Clone(),
+        return new(action,source,dest,ids,session!.FullName,Types[categoryPicker.Index],profile.Clone(),
             LayerSettings:settings.Count==0?null:settings,ManualMeshes:meshes.Count==0?null:meshes,
             ConfirmedGlueIds:ids.Where(id=>byId[id].GlueConfirmed && byId[id].Unlocked).ToArray(),
             UnlockedIds:ids.Where(id=>byId[id].Unlocked).ToArray(),Remember:action=="save",PreservedIds:keep.Count==0?null:keep.ToArray());

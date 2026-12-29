@@ -146,9 +146,11 @@ internal sealed partial class Studio
                     foreach(var layer in all)
                         if(saved.TryGetValue(layer.Id,out var mesh))
                         {
-                            layer.SourceMesh=mesh;
+                            if(layer.Unlocked)beforeAuto.Remove(layer.Id);
+                            if(manual.GetValueOrDefault(layer.Id)?.Restore!="source")layer.SourceMesh=mesh;
                             layer.Points=mesh.Points.Length;
-                            if(layer.Points!=4)layer.Default=false;
+                            if(manual.GetValueOrDefault(layer.Id)?.Restore=="quad")layer.Default=true;
+                            else if(layer.Points!=4)layer.Default=false;
                         }
                 budget.Text=$"当前工程 {result.Total:N0} 点   ·   已保护 {all.Count(it=>!it.Safe):N0} 层";
                 

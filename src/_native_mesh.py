@@ -504,6 +504,11 @@ def replace_mesh(model, cmd, *, dry_run=False):
         else:
             uids.append((next_uid,))
             next_uid += 1
+    if cmd.get("resetQuad"):
+        if bound or controls or len(new)!=4 or len(tris)!=2 or len(forms)!=1:
+            raise ValueError("带绑定的网格不能重置为默认四点")
+        uids=[(i,) for i in range(4)]
+        next_uid=4
     updates=[]
     if controls:
         try:

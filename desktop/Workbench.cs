@@ -179,7 +179,7 @@ internal sealed partial class Studio
     }
     private bool followDetected;
     private string CurrentType=>layers.Current?.Detected??"";
-    private string QuickScope=>category.SelectedIndex>0?Types[category.SelectedIndex]:followDetected?CurrentType:"";
+    private string QuickScope=>categoryPicker.Index>0?Types[categoryPicker.Index]:followDetected?CurrentType:"";
     private void CopyQuickSettings()
     {
         var code=QuickScope;
@@ -240,7 +240,7 @@ internal sealed partial class Studio
     {
         fields[4].Text=limit.Value<0?(all.Length==0?"上限 · 自动":"自动 "+(all.Length*100L).ToString("N0")):"整模点数上限";
         tips.SetToolTip(fields[4],Profile.ByKey("limit").Hint);
-        var kind=category.SelectedIndex<=0?(automatic??CurrentType):Types[category.SelectedIndex];
+        var kind=categoryPicker.Index<=0?(automatic??CurrentType):Types[categoryPicker.Index];
         var settings=kind==null?null:profile.Overrides.GetValueOrDefault(kind);
         var tags=string.Join("\r\n",profile.Overrides.Select(pair=>
             Profile.Categories[pair.Key]+"    "+string.Join("，",pair.Value.Select(v=>Profile.ByKey(v.Key).Label+" "+v.Value))));

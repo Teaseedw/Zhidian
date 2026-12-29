@@ -424,7 +424,15 @@ class Project:
         try:
             for key, (xy, faces) in changes.items():
                 entry = self._records[key]
+                intent = entry.pop("restoreIntent", None)
+                if intent == "source":
+                    # Preserve the original UID, editable edges and keyforms verbatim.
+                    _fail(np.array_equal(xy,entry["xy"]) and np.array_equal(faces,entry["faces"]),
+                          "保留的源网格与当前工程不一致")
+                    continue
                 cmd = self._replacement(key, xy, faces)
+                if intent == "quad":
+                    cmd["resetQuad"] = True
                 mesh, edit, forms = entry["mesh"], entry["edit"], entry["forms"]
                 for node in [edit, *edit, doc.field(mesh, "indices"), doc.field(mesh, "positions"),
                              doc.field(mesh, "uvs"), *(doc.field(form, "positions") for form in forms)]:

@@ -49,23 +49,27 @@ internal sealed class LayerEditor:DeskDialog
 {
     private readonly ToolTip tips=new(){AutoPopDelay=12000};
     private readonly LayerSetting start;
+    private Profile active;
+    private readonly PresetChoice picker;
     private readonly ComboBox kind=new FocusChoice(){DropDownStyle=ComboBoxStyle.DropDownList};
     private readonly string[] codes=["auto",..Profile.Categories.Keys];
     private readonly List<(Setting def, NumericUpDown num,Label caption)> values=[];
     private readonly HashSet<string> changed=[];
     private bool updating;
-    private string Code=>codes[Math.Max(0,kind.SelectedIndex)];
+    private string Code=>codes[picker.Index];
     public LayerSetting Result{get;private set;}
     public LayerEditor(Layer item,LayerSetting basis):base("单层参数  ·  "+item.Display,824,606)
     {
         WindowPlacement.Track(this,"layer");
-        Result=start=basis;
+        Result=start=basis;active=basis.Profile;
         LabelAt(item.Display,22,9,615,37,13,true,Ui.Deep);
         LabelAt(item.Path+"    /    "+item.Id,23,45,612,23,9,false,Ui.Dim);
         LabelAt("图层类型",23,85,94,26,9.5f,true);
         kind.Items.Add("自动识别");kind.Items.AddRange(Profile.Categories.Values.Cast<object>().ToArray());
         kind.SelectedIndex=Math.Max(0,Array.IndexOf(codes,basis.Category));
-        Place(kind,123,84,162,28);
+        Place(kind,123,84,265,28);
+        picker=new PresetChoice(kind);
+        if(basis.BeforePreset!=null)picker.Apply(active,basis.BeforePreset);
         LabelAt("阈值、大小区分度、画布降密与上限沿用统一参数。",427,80,358,34,9,false,Ui.Teal);
         var help=LabelAt("把鼠标放在参数上查看说明。绿色数字是可调范围。",23,455,785,35,9.5f,true,Ui.Teal);
         var fields=Profile.Definitions.Where(d=>d.Key is not ("limit" or "minLayerSize" or "alphaThreshold" or "canvasAdapt" or "sizeContrast")).ToArray();
@@ -94,12 +98,18 @@ internal sealed class LayerEditor:DeskDialog
             if(def.Key is "outlineOnly" or "rows" or "fillBlank")num.ValueChanged+=(_,_)=>{if(!updating)UpdateDistances();};
             num.ValueChanged+=(_,_)=>{if(!updating){changed.Add(def.Key);cap.ForeColor=Ui.Accent;cap.Text=cap.Text.TrimEnd(' ','*');Explain(null,EventArgs.Empty);}};
         }
-        kind.SelectedIndexChanged+=(_,_)=>Sync();
+        kind.SelectedIndexChanged+=(_,_)=>{
+            if(!picker.Handle(()=>Resolve().Profile,p=>{
+                active=p;changed.Clear();Sync();
+            },Code))Sync();
+        };
         Sync();
         LabelAt("自动识别时，带 * 的项目按分类取值。手动修改的项目优先于分类设置。\r\n确认后会复制本层设置并勾选此层。要重新跟随统一参数，可点「恢复统一」。",
             23,490,775,45,9,false,Ui.Dim);
         var reset=Place(new ActionButton("撤销本次修改",Tone.Link),15,552,125,35);
-        reset.Click+=(_,_)=>{changed.Clear();kind.SelectedIndex=Math.Max(0,Array.IndexOf(codes,start.Category));Sync();};
+        reset.Click+=(_,_)=>{changed.Clear();active=start.Profile;picker.Reset(Math.Max(0,Array.IndexOf(codes,start.Category)));
+            if(start.BeforePreset!=null)picker.Apply(active,start.BeforePreset);
+            Sync();};
         CancelButton=Place(new ActionButton("取消"){DialogResult=DialogResult.Cancel},562,551,91,36);
         var save=Place(new ActionButton("应用到该层",Tone.Primary),663,551,136,36);
         AcceptButton=save;
@@ -115,8 +125,8 @@ internal sealed class LayerEditor:DeskDialog
             bool custom=changed.Contains(def.Key);
             num.Enabled=supported;
             cap.ForeColor=!supported?Ui.Dim:custom?Ui.Accent:Ui.Ink;
-            cap.Text=def.Label+(auto&&!custom&&start.Profile.Overrides.Values.Any(g=>g.ContainsKey(def.Key))?" *":"");
-            if(!custom)num.Value=start.Profile.Overrides.GetValueOrDefault(Code)?.GetValueOrDefault(def.Key,start.Profile.Params[def.Key])??start.Profile.Params[def.Key];
+            cap.Text=def.Label+(auto&&!custom&&active.Overrides.Values.Any(g=>g.ContainsKey(def.Key))?" *":"");
+            if(!custom)num.Value=active.Overrides.GetValueOrDefault(Code)?.GetValueOrDefault(def.Key,active.Params[def.Key])??active.Params[def.Key];
         }
         updating=false;
         UpdateDistances();
@@ -129,7 +139,7 @@ internal sealed class LayerEditor:DeskDialog
         foreach(var (def,num,cap) in values)
         {
             bool supported=Code=="auto"||def.AppliesTo.Contains(Code);
-            var star=Code=="auto"&&!changed.Contains(def.Key)&&start.Profile.Overrides.Values.Any(g=>g.ContainsKey(def.Key));
+            var star=Code=="auto"&&!changed.Contains(def.Key)&&active.Overrides.Values.Any(g=>g.ContainsKey(def.Key));
             cap.Text=def.Caption(two)+(star?" *":"");
             num.AccessibleName=def.Caption(two);
             num.Enabled=supported && def.Active(guard) && !(def.Key=="innerDistance"&&two || def.Key=="fillSpacing"&&!fill);
@@ -138,13 +148,13 @@ internal sealed class LayerEditor:DeskDialog
     }
     internal LayerSetting Resolve()
     {
-        var local=start.Profile.Clone();
+        var local=active.Clone();
         foreach(var (def,num,_) in values.Where(v=>v.num.Enabled&&changed.Contains(v.def.Key)))
         {
             local.Params[def.Key]=num.Value;
             foreach(var group in local.Overrides.Values)group.Remove(def.Key);
         }
-        return new(local,Code);
+        return new(local,Code){BeforePreset=picker.Baseline};
     }
     protected override void Dispose(bool disposing){if(disposing)tips.Dispose();base.Dispose(disposing);}
 }

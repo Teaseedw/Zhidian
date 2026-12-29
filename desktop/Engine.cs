@@ -57,7 +57,10 @@ internal record Request(string Action, string Source, string? Dest, string[] Ids
     bool Remember=false, string[]? PreservedIds=null, string[]? UnlockedIds=null, string[]? ConfirmedGlueIds=null,
     bool InteractivePreview=false,bool NeedArtwork=false,
     bool ReuseArtwork=false,int? ReuseFilteredAlpha=null,string[]? ForceIds=null,bool ReportSkipped=false);
-internal sealed record LayerSetting(Profile Profile,string Category);
+internal sealed record LayerSetting(Profile Profile,string Category)
+{
+    [JsonIgnore] public Profile? BeforePreset {get;init;}
+}
 internal sealed class LayerResult
 {
     public string Id { get; set; }="";

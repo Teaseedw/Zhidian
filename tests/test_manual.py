@@ -11,6 +11,28 @@ import manual
 
 
 class ManualTest(unittest.TestCase):
+    def test_keep_exact_source_only(self):
+        source=(np.asarray(self.data['points']),np.asarray(self.data['triangles']))
+        data=dict(self.data,restore='source')
+        mesh,stats=manual.restored(data,source,self.im,False)
+        self.assertEqual((stats['points'],stats['faces'],stats['lost'],stats['empty']),(4,2,0,0))
+        self.assertTrue(np.array_equal(mesh[0],source[0]))
+        altered=deepcopy(data)
+        altered['points'][0][0]+=1
+        for invalid in (altered,dict(data,alphaThreshold=1),dict(data,restore='other')):
+            with self.assertRaises(ValueError):manual.restored(invalid,source,self.im,True)
+
+    def test_default_quad_including_transparent_face(self):
+        image=Image.new('RGBA',self.im.size)
+        image.putpixel((3,2),(255,255,255,255))
+        data=dict(width=20,height=10,restore='quad',
+                  points=[[21,-1],[-1,-1],[21,11],[-1,11]],triangles=[[0,2,3],[0,3,1]])
+        _,stats=manual.restored(data,None,image,True)
+        self.assertEqual((stats['points'],stats['faces'],stats['empty'],stats['lost']),(4,2,1,0))
+        with self.assertRaises(ValueError):manual.restored(data,None,image,False)
+        with self.assertRaises(ValueError):manual.restored(dict(data,width=21),None,image,True)
+        with self.assertRaises(ValueError):manual.restored(dict(data,triangles=[[1,2,3],[0,3,1]]),None,image,True)
+
     def setUp(self):
         self.im = Image.new('RGBA', (20, 10), 'white')
         self.affine = np.array([[1., 0.], [0., 1.], [4096., 39.]])

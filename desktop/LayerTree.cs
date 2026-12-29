@@ -51,6 +51,7 @@ internal sealed class LayerTree : Control
     public Func<Layer,string?> ResultLabel { get; set; } = _ => null;
     public event EventHandler? SelectedIndexChanged;
     public event Action? Activated, MarkChanged;
+    public event Action<Layer,Point>? LayerActions;
     public Layer? SelectedItem
     {
         get => Current;
@@ -347,6 +348,12 @@ internal sealed class LayerTree : Control
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
+        if(e.Button==MouseButtons.Right&&At(e.Y) is Node hit&&hit.Layer is Layer item)
+        {
+            Focus(); MoveTo(hit); anchor=hit;
+            LayerActions?.Invoke(item,e.Location);
+            return;
+        }
         if (e.Button!=MouseButtons.Left || At(e.Y) is not Node node) return;
         Focus();
         if (e.Clicks>1)

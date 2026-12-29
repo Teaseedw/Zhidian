@@ -23,7 +23,7 @@ internal sealed partial class Studio
     {
         var local=single.GetValueOrDefault(id);
         var config=local?.Profile??profile;
-        string kind=local?.Category??Types[category.SelectedIndex];
+        string kind=local?.Category??Types[categoryPicker.Index];
         var stamp=new System.Text.StringBuilder($"{kind}|{GlobalFilters}");
         foreach(var d in Profile.Definitions)
         {
@@ -40,7 +40,7 @@ internal sealed partial class Studio
     private decimal Cutoff(Layer row)
     {
         var local=single.GetValueOrDefault(row.Id);
-        var type=local?.Category??Types[Math.Max(0,category.SelectedIndex)];
+        var type=local?.Category??Types[Math.Max(0,categoryPicker.Index)];
         var code=type=="auto"?row.Detected:type;
         var cfg=local?.Profile??profile;
         if(code==""&&cfg.Overrides.Values.Any(v=>v.ContainsKey("alphaThreshold")))return 0;
@@ -199,6 +199,7 @@ internal sealed partial class Studio
             {
                 if(r.Status=="skipped"){skipped.Add(r.Id);continue;}
                 skipped.Remove(r.Id);
+                RememberBeforeAuto(r.Id);
                 prepared[r.Id]=reply.CompletedMeshes![r.Id];
                 preparedInfo[r.Id]=(GeometryKey(r.Id),r);
                 unsaved.Add(r.Id);tried.Remove(r.Id);written.Remove(r.Id);
@@ -224,6 +225,7 @@ internal sealed partial class Studio
                 if(extra?.CompletedMeshes!=null){
                     foreach(var r in extra.Records.Where(r=>retry.Contains(r.Id))){
                         if(!extra.CompletedMeshes.TryGetValue(r.Id,out var mesh))continue;
+                        RememberBeforeAuto(r.Id);
                         prepared[r.Id]=mesh;preparedInfo[r.Id]=(GeometryKey(r.Id),r);
                         skipped.Remove(r.Id);unsaved.Add(r.Id);tried.Remove(r.Id);written.Remove(r.Id);
                     }

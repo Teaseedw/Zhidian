@@ -21,6 +21,7 @@ internal sealed partial class Studio
     private void ConnectBatch()
     {
         ConnectRebuild();
+        layers.LayerActions+=ShowLayerActions;
         center.Controls.AddRange([editMesh,localDensity]);
         tips.SetToolTip(localDensity,"在独立窗口圈选网格，增加或减少圈内顶点。");
         localDensity.Click+=async(_,_)=>await EditMesh(densityOnly:true);
@@ -144,6 +145,7 @@ internal sealed partial class Studio
         if(job!=null||layers.Current is not Layer item||!manual.ContainsKey(item.Id))return;
         if(MessageBox.Show(this,"取消本层手动设置并恢复自动布点？已导出的工程不受影响。","恢复自动",
             MessageBoxButtons.OKCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
+        beforeAuto.Remove(item.Id);
         manual.Remove(item.Id);unsaved.Remove(item.Id);
         completed.Remove(item.Id);written.Remove(item.Id);tried.Remove(item.Id);
         await SaveRecovery();

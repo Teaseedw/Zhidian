@@ -144,6 +144,7 @@ internal sealed partial class Studio
             if(entry.Manual)manual[entry.Id]=entry.Mesh;
             else
             {
+                RememberBeforeAuto(entry.Id);
                 prepared[entry.Id]=entry.Mesh;
                 preparedInfo[entry.Id]=(GeometryKey(entry.Id),new LayerResult{
                     Id=entry.Id,Category=entry.Category??"",EdgeRoles=entry.EdgeRoles,Points=entry.Mesh.Points.Length});

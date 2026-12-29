@@ -247,7 +247,12 @@ def run(job,folder,preview_cache=None):
                 if size<=threshold:
                     raise ValueError(f'小图层，可见长边 {size} px ≤ {threshold} px')
             affine=p._records[k]['affine']
-            if scope in ('manual','preserved'):
+            if scope=='manual' and isinstance(edits[k],dict) and 'restore' in edits[k]:
+                rec=p._records[k]
+                m,s=manual.restored(edits[k],p.original(k),im,
+                                    not (item.get('canUnlock') or item.get('glued') or rec.get('cutout')))
+                if action=='save':rec['restoreIntent']=edits[k]['restore']
+            elif scope in ('manual','preserved'):
                 # For batch carry-over, the native writer already checks
                 # intersections at final precision before publishing anything.
                 m,s=manual.validate_carried(edits[k],im,affine,(lambda: p.original(k)) if scope=='preserved' and 'xy' in p._records[k] else None,

@@ -93,6 +93,8 @@ internal sealed partial class Studio
         Link(edit,"局部密度…",localDensity);
         Add(edit,"从源网格编辑…",async()=>await EditMesh(true),()=>editMesh.Enabled);
         Add(edit,"从当前参数重新生成并编辑…",async()=>await EditMesh(false),()=>editMesh.Enabled);
+        Add(edit,"撤销本层布点",async()=>await RestoreLayer(layers.Current,false),()=>CanRestoreLayer(layers.Current,false));
+        Add(edit,"本层重置为默认四点",async()=>await RestoreLayer(layers.Current,true),()=>CanRestoreLayer(layers.Current,true));
         Add(edit,"取消本层手动编辑",ClearManual,()=>job==null&&layers.Current is Layer row&&manual.ContainsKey(row.Id));
         Sep(edit);
         Link(edit,"单独设置本层…",individual,"",Keys.Control|Keys.E);
@@ -135,7 +137,7 @@ internal sealed partial class Studio
         Add(help,"组件及参考",()=>ReadGuide("组件及参考.txt"));
         Sep(help);Add(help,"关于织点",AboutStudio);
     }
-    private const string Legend="源工程\r\n可编辑图层中，待布代表仍使用默认四点、未手动编辑且本次未保存的可编辑图层。「一键布点剩余」处理全部待布层，保留已做网格，不受勾选和筛选限制。这是按几何形状判断，无法推断作者意图。按 Ctrl 逐层点选或 Shift 连选保护层，再点「解除保护」。胶水层需要额外确认。\r\n\r\n参数来源\r\n统一表示跟随下方的统一参数，包含各分类覆盖。单独表示使用此层自己的参数。手动网格优先，需先取消手动才能重新按参数布点。整模上限始终共用。\r\n\r\n本次操作\r\n已预览只显示试布结果。布点勾选层和一键布点剩余都暂不写文件。可分批布点、检查，最后点「保存工程」一起保存。已保存记录本次打开工程后保存过的图层。已跳过表示最近导出未能处理该层。当前窗口仍显示原工程，打开导出文件可查看已写入的网格。\r\n\r\n勾选范围\r\n单击图层或文件夹替换全工程选择。Ctrl 增减，Shift 连选，Ctrl+Shift 追加。范围内的文件夹包含筛选命中的折叠子层。箭头展开或收起，方框独立勾选，文件夹方框只勾选可编辑层。";
+    private const string Legend="源工程\r\n可编辑图层中，待布代表仍使用默认四点、未手动编辑且本次未保存的可编辑图层。「一键布点剩余」处理全部待布层，保留已做网格，不受勾选和筛选限制。这是按几何形状判断，无法推断作者意图。按 Ctrl 逐层点选或 Shift 连选保护层，再点「解除保护」。胶水层需要额外确认。\r\n\r\n参数来源\r\n统一表示跟随下方的统一参数，包含各分类覆盖。单独表示使用此层自己的参数。右键图层可撤销本层布点或重置为默认四点。手动网格优先，需先取消手动才能重新按参数布点。整模上限始终共用。\r\n\r\n本次操作\r\n已预览只显示试布结果。布点勾选层和一键布点剩余都暂不写文件。可分批布点、检查，最后点「保存工程」一起保存。已保存记录本次打开工程后保存过的图层。已跳过表示最近导出未能处理该层。当前窗口仍显示原工程，打开导出文件可查看已写入的网格。\r\n\r\n勾选范围\r\n单击图层或文件夹替换全工程选择。Ctrl 增减，Shift 连选，Ctrl+Shift 追加。范围内的文件夹包含筛选命中的折叠子层。箭头展开或收起，方框独立勾选，文件夹方框只勾选可编辑层。";
     private void ReadGuide(string name)
     {
         try{ShowInfo("织点  ·  "+Path.GetFileNameWithoutExtension(name),
@@ -250,7 +252,7 @@ internal sealed partial class Studio
     private void EditSingle()
     {
         if(job!=null||layers.Current is not {Safe:true} item)return;
-        var basis=single.GetValueOrDefault(item.Id)??new LayerSetting(profile,Types[category.SelectedIndex]);
+        var basis=single.GetValueOrDefault(item.Id)??new LayerSetting(profile,Types[categoryPicker.Index]);
         using var dialog=new LayerEditor(item,basis);
         if(dialog.ShowDialog(this)!=DialogResult.OK)return;
         ApplySingle(item,dialog.Result);
@@ -284,7 +286,7 @@ internal sealed partial class Studio
     {
         settingProfile=true;
         followDetected=false;
-        try{category.SelectedIndex=0;}finally{settingProfile=false;}
+        try{categoryPicker.Reset(0);}finally{settingProfile=false;}
         SetProfile(value);
     }
     private void LoadPreset(string name)

@@ -31,6 +31,34 @@ def original(source):
     return (q, t), stats
 
 
+def restored(data, source, image, can_reset):
+    """Only an exact source copy or a complete, unbound texture rectangle.
+    An imported quad may legitimately have a fully transparent triangle.
+    """
+    size=image.size
+    payload=dict(data)
+    intent=payload.pop('restore')
+    if payload.pop('alphaThreshold',0)!=0 or 'segments' in payload or 'removedSegments' in payload:
+        raise ValueError('恢复网格不能附加过滤或重新连线')
+    q,t=_unpack(payload,size)
+    if intent=='source':
+        if not np.array_equal(q,source[0]) or not np.array_equal(t,source[1]):
+            raise ValueError('源网格已变化，请重新打开工程')
+    elif intent=='quad' and can_reset:
+        w,h=size
+        if (not np.array_equal(q,[[w+1,-1],[-1,-1],[w+1,h+1],[-1,h+1]]) or
+                not np.array_equal(t,[[0,2,3],[0,3,1]])):
+            raise ValueError('默认四点与当前原图不匹配')
+    else:
+        raise ValueError('受保护、胶水或共享裁切图层不能重置为四点')
+    stats=weave.summary(q,t)
+    alpha=np.asarray(image.getchannel('A'))
+    covered,peak=weave.raster(q,t,alpha)
+    stats.update(empty=int(np.count_nonzero(peak==0)),lost=int(np.count_nonzero((covered==0)&(alpha>0))),guides=0)
+    stats.update(type='保留源网格' if intent=='source' else '默认四点', category='manual')
+    return (q,t),stats
+
+
 def _unpack(data, size):
     if not isinstance(data, dict) or set(data)-{'alphaThreshold', 'segments', 'removedSegments'} != {'width', 'height', 'points', 'triangles'}:
         raise ValueError('手工网格需要原图宽高、点坐标和三角形索引')

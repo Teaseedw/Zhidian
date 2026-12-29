@@ -187,7 +187,7 @@ internal sealed partial class Studio
             result.EdgeRoles=batch.Record.EdgeRoles;
             categoryName=batch.Record.Category;
         }
-        if(category.SelectedIndex==0&&!single.ContainsKey(current.Id)&&categoryName!=null&&Profile.Categories.ContainsKey(categoryName))
+        if(categoryPicker.Index==0&&!single.ContainsKey(current.Id)&&categoryName!=null&&Profile.Categories.ContainsKey(categoryName))
         {
             current.Detected=categoryName;
             if(followDetected)ShowQuickSettings();

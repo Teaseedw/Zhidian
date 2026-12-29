@@ -2,17 +2,28 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-**[Download the published Zhidian v0.3.4 for Windows x64 (ZIP)](https://github.com/Teaseedw/Zhidian/releases/download/v0.3.4/Zhidian-v0.3.4-Windows-x64.zip)** · [Release notes](https://github.com/Teaseedw/Zhidian/releases/tag/v0.3.4)
+**[Download Zhidian v0.3.6 for Windows x64 (ZIP)](https://github.com/Teaseedw/Zhidian/releases/download/v0.3.6/Zhidian-v0.3.6-Windows-x64.zip)** · [Release notes](https://github.com/Teaseedw/Zhidian/releases/tag/v0.3.6)
 
 <img align="right" src="docs/leg-warmer.png" width="330" alt="Leg warmer mesh with staggered outline rows and edges along the purple seam">
 
 Zhidian generates triangular meshes for artwork in existing Live2D Cubism `.cmo3` projects. It follows outlines, highlights, shadows and color boundaries. You can review one layer at a time, move individual vertices and save several batches together.
 
-**v0.3.5 beta** · Windows x64 · Chinese interface · Local processing
+**v0.3.6 beta** · Windows x64 · Chinese interface · Local processing
 
 In the leg warmer preview, the outside rows follow the hem. Inside the mesh, a chain of edges follows the purple seam through each bend.
 
-## What’s new in v0.3.5
+## What’s new in v0.3.6
+
+Choose **图层类型 → 自定义预设** (Layer type → Custom presets), then **从当前参数新建** (Create from current settings). Name the preset, save it and click **使用预设** (Use preset). You can reuse it across projects or apply it to a single layer. The layer type and automatic detection stay the same.
+
+After meshing several layers, right-click one layer to change just its mesh.
+
+- **撤销本层布点** (Undo meshing for this layer) restores the mesh it had before the last pass, including manually placed vertices.
+- **本层重置为默认四点** (Reset to four vertices) restores a rectangular mesh on eligible layers. Protected layers and some bindings restrict this operation.
+
+Both actions leave other layers untouched. The next automatic pass skips the restored layer until you click **取消手动** (Clear manual mesh). Undo history lasts for the current session. Save a copy before overwriting a project.
+
+### Performance improvements in v0.3.5
 
 Switching layers cancels stale previews. Zooming, panning and editing vertices reuse cached artwork and redraw smaller areas. Meshing large layers now takes less time and memory.
 

@@ -254,7 +254,7 @@ internal sealed class ProfileEditor : Form
     private static Label Caption(string s,bool bold=true) => new Label {
         Text=s, ForeColor=bold?Ui.Ink:Ui.Dim, TextAlign=ContentAlignment.MiddleLeft,
         AutoEllipsis=true,UseMnemonic=false,Font=Ui.Font(9,bold) };
-    public ProfileEditor(Profile src,string active,bool defaults=false)
+    public ProfileEditor(Profile src,string active,bool defaults=false,bool preset=false)
     {
         Edited=src.Clone();
         WindowPlacement.Track(this,"parameters");
@@ -263,6 +263,13 @@ internal sealed class ProfileEditor : Form
         {
             apply.Text="保存默认";
             bottom.Text="保存后立即应用，重启后仍有效。整模上限 -1 自动，0 不限。";
+        }
+        if(preset)
+        {
+            Text="自定义预设 · 名称与参数";
+            apply.Text="保存预设";
+            nameLabel.Text="预设名称";
+            bottom.Text="保存到本机。单层使用时，整模上限等统一参数仍随工程设置。";
         }
         Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         AutoScaleMode=AutoScaleMode.None; DoubleBuffered=true;

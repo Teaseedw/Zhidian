@@ -13,6 +13,8 @@ internal sealed class MeshData
     public int Width {get;set;}
     public int Height {get;set;}
     public int AlphaThreshold {get;set;}
+    // Cloning for editing deliberately drops the read-only source/quad intent.
+    public string? Restore {get;set;}
     public MeshData Clone()=>new(){
         Width=Width, Height=Height, AlphaThreshold=AlphaThreshold,
         Points=Array.ConvertAll(Points,p=>(double[])p.Clone()),

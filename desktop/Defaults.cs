@@ -6,9 +6,9 @@ internal sealed partial class Studio
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Zhidian",name);
     private static string DefaultFile=>LocalFile("desktop-defaults.json");
     private static string LastFile=>LocalFile("desktop-last.json");
-    private sealed record LastSettings(string Category,string ProfileJson);
+    private sealed record LastSettings(string Category,string ProfileJson,string? BeforePreset=null);
     private LastSettings? atStartup;
-    private LastSettings SnapshotSettings()=>new(Types[category.SelectedIndex],profile.AsJson());
+    private LastSettings SnapshotSettings()=>new(Types[categoryPicker.Index],profile.AsJson(),categoryPicker.Baseline?.AsJson());
     private void ResumeSettings()
     {
         if(File.Exists(LastFile))
@@ -21,6 +21,7 @@ internal sealed partial class Studio
                 var value=Profile.Parse(last.ProfileJson);
                 UseProfile(value);
                 category.SelectedIndex=Math.Max(0,Array.IndexOf(Types,last.Category));
+                if(last.BeforePreset!=null)categoryPicker.Apply(value,Profile.Parse(last.BeforePreset));
                 atStartup=SnapshotSettings();
                 return;
             }
